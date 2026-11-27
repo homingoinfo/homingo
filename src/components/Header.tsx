@@ -1,0 +1,221 @@
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Home, MessageSquare, Bell, Heart, Users, Plus, LogIn, Search, Info, CircleHelp } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import PostPropertyForm from './PostPropertyForm';
+import ProfileDropdown from './ProfileDropdown';
+import HomingoPremiumButton from './HomingoPremiumButton';
+import PropertyAlerts from './PropertyAlerts';
+import { useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/integrations/supabase/client';
+import logo from '@/assets/logo.png';
+
+interface HeaderProps {
+  activeTab?: string;
+  onTabChange?: (tab: string) => void;
+  onPropertyAdded?: () => void;
+  marketingNav?: boolean;
+}
+
+const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav = false }: HeaderProps) => {
+  const navigate = useNavigate();
+  const { user, loading } = useAuth();
+  const [isPostFormOpen, setIsPostFormOpen] = useState(false);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+
+  // Fetch unread notification count
+  useEffect(() => {
+    if (!user) { setUnreadNotifCount(0); return; }
+    const fetchCount = async () => {
+      const { count } = await supabase
+        .from('user_notifications')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .eq('is_read', false);
+      setUnreadNotifCount(count || 0);
+    };
+    fetchCount();
+
+    // Real-time for new notifications
+    const channel = supabase
+      .channel('header-notif-count')
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'user_notifications',
+        filter: `user_id=eq.${user.id}`,
+      }, () => {
+        setUnreadNotifCount(prev => prev + 1);
+      })
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'user_notifications',
+        filter: `user_id=eq.${user.id}`,
+      }, () => {
+        fetchCount();
+      })
+      .subscribe();
+
+    return () => { supabase.removeChannel(channel); };
+  }, [user]);
+
+  const navItems = marketingNav
+    ? [
+        { id: 'home', label: 'Home', icon: Home },
+        { id: 'explore', label: 'Explore Properties', icon: Search },
+        { id: 'about', label: 'About Us', icon: Info },
+        { id: 'help', label: 'Help', icon: CircleHelp },
+      ]
+    : [
+        { id: 'home', label: 'Home', icon: Home },
+        { id: 'roommate', label: 'Roommate', icon: Users },
+        { id: 'messaging', label: 'Messaging', icon: MessageSquare },
+        { id: 'saved', label: 'Saved', icon: Heart },
+        { id: 'notifications', label: 'Notifications', icon: Bell },
+      ];
+
+  const navigateToItem = (id: string) => {
+    onTabChange?.(id);
+    if (id === 'explore') navigate('/#all-properties');
+    else if (id === 'home') navigate('/');
+    else if (id === 'about') navigate('/about');
+    else if (id === 'help') navigate('/help');
+    else if (id === 'messaging') navigate('/messages');
+    else if (id === 'notifications') navigate('/notifications');
+    else if (id === 'saved') navigate('/saved');
+    else if (id === 'roommate') navigate('/need-roommate');
+  };
+
+  return (
+    <>
+      <header className="sticky top-0 z-50 bg-card border-b border-border">
+        <div className="container mx-auto px-4">
+          <div className="flex items-center justify-between h-14 sm:h-16 gap-2">
+            {/* Logo */}
+            <button
+              type="button"
+              className="flex shrink-0 items-center gap-1.5 text-left sm:gap-2"
+              onClick={() => navigate('/')}
+              aria-label="Homingo home"
+            >
+              <img src={logo} alt="Homingo" className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover" />
+              <span className="text-base sm:text-xl font-bold text-foreground">Homingo</span>
+            </button>
+
+            {/* Navigation */}
+            <nav className="hidden md:flex items-center gap-1">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => navigateToItem(item.id)}
+                  className={`relative inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors ${
+                    activeTab === item.id
+                      ? 'bg-secondary font-semibold text-primary'
+                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+                  aria-label={item.id === 'notifications' && unreadNotifCount > 0
+                    ? `${item.label}, ${unreadNotifCount} unread`
+                    : item.label}
+                  aria-current={activeTab === item.id ? 'page' : undefined}
+                >
+                  <span className="relative inline-flex">
+                    <item.icon className="w-5 h-5" />
+                    {item.id === 'notifications' && unreadNotifCount > 0 && (
+                      <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-none text-destructive-foreground">
+                        {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                      </span>
+                    )}
+                  </span>
+                  <span className="whitespace-nowrap">{item.label}</span>
+                </button>
+              ))}
+            </nav>
+
+            {/* Actions */}
+            <div className="flex items-center gap-1.5 sm:gap-3">
+              {/* Property Alerts - desktop only */}
+              {!marketingNav && <div className="hidden md:block"><PropertyAlerts /></div>}
+              
+              {/* Notification bell - visible on mobile/tablet only */}
+              {!marketingNav && (
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="md:hidden h-9 w-9 relative shrink-0"
+                  onClick={() => navigate('/notifications')}
+                  aria-label={unreadNotifCount > 0
+                    ? `Notifications, ${unreadNotifCount} unread`
+                    : 'Notifications'}
+                >
+                  <span className="relative inline-flex">
+                    <Bell className="w-4 h-4" />
+                    {unreadNotifCount > 0 && (
+                      <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-none text-destructive-foreground">
+                        {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                      </span>
+                    )}
+                  </span>
+                </Button>
+              )}
+              
+              {!marketingNav && <HomingoPremiumButton />}
+              
+              {/* Post Ad - hidden on mobile/tablet, shown on desktop */}
+              {!marketingNav && <Button 
+                className="hidden md:flex gap-2 rounded-lg font-semibold"
+                onClick={() => setIsPostFormOpen(true)}
+              >
+                <Plus className="w-4 h-4" />
+                Post Ad
+              </Button>}
+              
+              {!loading && (
+                user ? (
+                  <ProfileDropdown />
+                ) : (
+                  <Button
+                    variant="outline"
+                    className="gap-2 rounded-lg"
+                    onClick={() => navigate('/auth')}
+                    aria-label={marketingNav ? 'Login or sign up' : 'Login'}
+                  >
+                    <LogIn className="w-4 h-4" />
+                    <span className="hidden sm:inline">{marketingNav ? 'Login / Sign Up' : 'Login'}</span>
+                  </Button>
+                )
+              )}
+            </div>
+          </div>
+          {marketingNav && (
+            <nav aria-label="Main navigation" className="flex gap-1 overflow-x-auto pb-2 md:hidden">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateToItem(item.id)}
+                  aria-current={activeTab === item.id ? 'page' : undefined}
+                  className={`shrink-0 rounded-md px-3 py-2 text-xs font-medium ${
+                    activeTab === item.id
+                      ? 'bg-secondary text-primary'
+                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+          )}
+        </div>
+      </header>
+
+      <PostPropertyForm 
+        isOpen={isPostFormOpen} 
+        onClose={() => setIsPostFormOpen(false)}
+        onPropertyAdded={onPropertyAdded}
+      />
+    </>
+  );
+};
+
+export default Header;

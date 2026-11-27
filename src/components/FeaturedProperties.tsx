@@ -1,0 +1,204 @@
+import { useState, useEffect } from 'react';
+import PropertyCard from './PropertyCard';
+import { Property } from '@/types/property';
+import Pagination from './Pagination';
+import { useBoostedUsers } from '@/hooks/useBoostedUsers';
+import { supabase } from '@/integrations/supabase/client';
+import { Badge } from '@/components/ui/badge';
+import { Megaphone, ExternalLink } from 'lucide-react';
+
+interface FeaturedPropertiesProps {
+  properties: Property[];
+}
+
+type Promotion = {
+  id: string;
+  title: string;
+  description: string | null;
+  image_url: string | null;
+  link_url: string | null;
+  placement: string;
+  row_position: number | null;
+  column_position: number | null;
+  display_order: number;
+};
+
+const PromotionCard = ({ promo }: { promo: Promotion }) => (
+  <div className="relative overflow-hidden rounded-lg border border-border bg-card shadow-card transition-colors hover:border-primary/30 group">
+    {promo.image_url ? (
+      <img src={promo.image_url} alt={promo.title} className="w-full h-48 object-cover" />
+    ) : (
+      <div className="w-full h-48 bg-muted flex items-center justify-center">
+        <Megaphone className="w-9 h-9 text-muted-foreground" />
+      </div>
+    )}
+    <div className="absolute top-2 left-2">
+      <Badge className="bg-primary text-primary-foreground text-xs font-bold gap-1">
+        <Megaphone className="w-3 h-3" /> Promoted
+      </Badge>
+    </div>
+    <div className="p-4">
+      <h3 className="font-bold text-foreground line-clamp-1">{promo.title}</h3>
+      {promo.description && (
+        <p className="text-sm text-muted-foreground line-clamp-2 mt-1">{promo.description}</p>
+      )}
+      {promo.link_url && (
+        <a
+          href={promo.link_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-sm text-primary font-medium mt-2 hover:underline"
+        >
+          Learn More <ExternalLink className="w-3 h-3" />
+        </a>
+      )}
+    </div>
+  </div>
+);
+
+const FeaturedProperties = ({ properties }: FeaturedPropertiesProps) => {
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 12;
+  const { isUserBoosted } = useBoostedUsers();
+  const [featuredPropertyIds, setFeaturedPropertyIds] = useState<Set<string>>(new Set());
+  const [featuredOrder, setFeaturedOrder] = useState<Map<string, number>>(new Map());
+  const [premiumUserIds, setPremiumUserIds] = useState<Set<string>>(new Set());
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+
+  useEffect(() => {
+    const fetchFeatured = async () => {
+      const [featRes, premRes, promoRes] = await Promise.all([
+        supabase.from('featured_properties').select('property_id, display_order').eq('is_active', true).order('display_order', { ascending: true }),
+        supabase.from('premium_orders').select('user_id').eq('status', 'paid'),
+        supabase.from('admin_promotions').select('*').eq('is_active', true).eq('placement', 'homepage_featured').order('display_order', { ascending: true }),
+      ]);
+
+      if (featRes.data) {
+        setFeaturedPropertyIds(new Set(featRes.data.map(f => f.property_id)));
+        const orderMap = new Map<string, number>();
+        featRes.data.forEach(f => orderMap.set(f.property_id, f.display_order));
+        setFeaturedOrder(orderMap);
+      }
+
+      if (premRes.data) {
+        const activePremium = premRes.data.map(p => p.user_id);
+        setPremiumUserIds(new Set(activePremium));
+      }
+
+      if (promoRes.data) {
+        setPromotions(promoRes.data as Promotion[]);
+      }
+    };
+    fetchFeatured();
+  }, []);
+
+  // Build featured list: admin-featured first (by order), then premium users' properties (alphabetical), then remaining
+  const sortedProperties = [...properties].sort((a, b) => {
+    const aFeatured = featuredPropertyIds.has(a.id);
+    const bFeatured = featuredPropertyIds.has(b.id);
+    const aPremium = a.userId ? premiumUserIds.has(a.userId) : false;
+    const bPremium = b.userId ? premiumUserIds.has(b.userId) : false;
+
+    if (aFeatured && !bFeatured) return -1;
+    if (!aFeatured && bFeatured) return 1;
+    if (aFeatured && bFeatured) {
+      return (featuredOrder.get(a.id) || 0) - (featuredOrder.get(b.id) || 0);
+    }
+
+    if (aPremium && !bPremium) return -1;
+    if (!aPremium && bPremium) return 1;
+    if (aPremium && bPremium) {
+      return a.title.localeCompare(b.title);
+    }
+
+    return 0;
+  });
+
+  const totalPages = Math.ceil(sortedProperties.length / itemsPerPage);
+  const startIndex = (currentPage - 1) * itemsPerPage;
+  const visibleProperties = sortedProperties.slice(startIndex, startIndex + itemsPerPage);
+
+  // Insert promotions at their specified positions in the grid
+  const buildGridItems = () => {
+    const items: Array<{ type: 'property'; data: Property; index: number } | { type: 'promo'; data: Promotion }> = [];
+    let propIdx = 0;
+
+    // On first page, insert promos at their column positions
+    if (currentPage === 1 && promotions.length > 0) {
+      const maxSlots = visibleProperties.length + promotions.length;
+      let promoIdx = 0;
+
+      for (let slot = 0; slot < maxSlots && (propIdx < visibleProperties.length || promoIdx < promotions.length); slot++) {
+        // Check if any promo targets this slot (0-indexed column position)
+        const promoForSlot = promotions.find(
+          (p, i) => i === promoIdx && ((p.column_position || 1) - 1 + ((p.row_position || 1) - 1) * 4) === slot
+        );
+
+        if (promoForSlot) {
+          items.push({ type: 'promo', data: promoForSlot });
+          promoIdx++;
+        } else if (propIdx < visibleProperties.length) {
+          items.push({ type: 'property', data: visibleProperties[propIdx], index: propIdx });
+          propIdx++;
+        }
+      }
+
+      // Add remaining properties
+      while (propIdx < visibleProperties.length) {
+        items.push({ type: 'property', data: visibleProperties[propIdx], index: propIdx });
+        propIdx++;
+      }
+
+      // Add remaining promos that didn't fit positionally
+      while (promoIdx < promotions.length) {
+        // Insert at beginning (position 0)
+        items.splice(promoIdx, 0, { type: 'promo', data: promotions[promoIdx] });
+        promoIdx++;
+      }
+    } else {
+      visibleProperties.forEach((p, i) => items.push({ type: 'property', data: p, index: i }));
+    }
+
+    return items;
+  };
+
+  const gridItems = buildGridItems();
+
+  return (
+    <section className="py-6">
+      <div className="mb-6">
+        <h2 className="text-2xl font-bold text-foreground">Featured Posts</h2>
+        <p className="text-muted-foreground mt-1">Handpicked properties for you</p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-1 lg:grid-cols-4 gap-5">
+        {gridItems.map((item) => {
+          if (item.type === 'promo') {
+            return (
+              <div key={`promo-${item.data.id}`}>
+                <PromotionCard promo={item.data} />
+              </div>
+            );
+          }
+          return (
+            <div key={item.data.id}>
+              <PropertyCard
+                property={item.data}
+                isBoosted={item.data.userId ? isUserBoosted(item.data.userId) : false}
+                showFeaturedBadge={featuredPropertyIds.has(item.data.id) || (item.data.userId ? premiumUserIds.has(item.data.userId) : false)}
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      <Pagination
+        currentPage={currentPage}
+        totalPages={totalPages}
+        onPageChange={setCurrentPage}
+      />
+    </section>
+  );
+};
+
+export default FeaturedProperties;

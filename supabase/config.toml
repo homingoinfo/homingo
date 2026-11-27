@@ -1,0 +1,43 @@
+project_id = "bhzfrnypikjwkxzguikx"
+
+[functions.towny-chat]
+verify_jwt = false
+
+[functions.send-email-otp]
+verify_jwt = false
+
+[functions.verify-email-otp]
+verify_jwt = false
+
+[functions.get-nearby-amenities]
+verify_jwt = false
+
+[functions.create-verified-user]
+verify_jwt = false
+
+[functions.ai-property-analysis]
+verify_jwt = false
+
+[functions.ai-property-detection]
+verify_jwt = false
+
+[functions.reset-password]
+verify_jwt = false
+
+[functions.create-premium-order]
+verify_jwt = false
+
+[functions.verify-premium-payment]
+verify_jwt = false
+
+[functions.phone-login]
+verify_jwt = false
+
+[functions.firebase-phone-auth]
+verify_jwt = false
+
+[functions.grant-admin-role]
+verify_jwt = false
+
+[functions.complete-google-profile]
+verify_jwt = false
