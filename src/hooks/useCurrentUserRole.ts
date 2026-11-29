@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
+import { isAdminEmail } from '@/lib/admin';
 
 type AppRole = 'tenant' | 'agent' | 'admin' | 'broker' | null;
 
@@ -68,6 +69,12 @@ export const useCurrentUserRole = () => {
     const loadRole = async () => {
       if (!user) {
         setRole(null);
+        setLoading(false);
+        return;
+      }
+
+      if (isAdminEmail(user.email)) {
+        setRole('admin');
         setLoading(false);
         return;
       }

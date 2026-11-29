@@ -8,6 +8,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import homingoLogo from '@/assets/homingo-logo.png';
+import { isAdminEmail } from '@/lib/admin';
 
 type RoleChoice = 'tenant' | 'broker' | 'agent';
 
@@ -27,6 +28,12 @@ const RoleSelection = () => {
   useEffect(() => {
     if (!user) {
       navigate('/auth', { replace: true });
+      return;
+    }
+
+    if (isAdminEmail(user.email)) {
+      localStorage.removeItem('google_setup_required_user_id');
+      navigate('/admin', { replace: true });
       return;
     }
 

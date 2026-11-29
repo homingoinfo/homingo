@@ -1,4 +1,4 @@
-import { User, LogOut, Heart, Megaphone, Gift, Coins } from 'lucide-react';
+import { User, LogOut, Heart, Megaphone, Gift, Coins, Shield } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useToast } from '@/hooks/use-toast';
+import { isAdminEmail } from '@/lib/admin';
 
 const ProfileDropdown = () => {
   const { user, signOut } = useAuth();
@@ -103,6 +104,15 @@ const ProfileDropdown = () => {
           <Coins className="mr-2 h-4 w-4 text-amber-500" />
           <span>Homingo Coins</span>
         </DropdownMenuItem>
+        {isAdminEmail(user?.email) && (
+          <DropdownMenuItem
+            onClick={() => navigate('/admin')}
+            className="cursor-pointer hover:bg-accent"
+          >
+            <Shield className="mr-2 h-4 w-4 text-primary" />
+            <span>Admin Panel</span>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem 
           onClick={handleSignOut}

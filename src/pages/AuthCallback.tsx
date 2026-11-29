@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
+import { isAdminEmail } from '@/lib/admin';
 
 const AuthCallback = () => {
   const navigate = useNavigate();
@@ -18,6 +19,11 @@ const AuthCallback = () => {
     const accountCreatedAt = new Date(user.created_at).getTime();
     const hasOAuthStartTime = Number.isFinite(oauthStartedAt) && oauthStartedAt > 0;
     const setupUserId = localStorage.getItem('google_setup_required_user_id');
+    if (isAdminEmail(user.email)) {
+      localStorage.removeItem('google_setup_required_user_id');
+      navigate('/admin', { replace: true });
+      return;
+    }
     const isNewAccount = setupUserId === user.id || (hasOAuthStartTime
       ? accountCreatedAt >= oauthStartedAt - 10_000
       : Date.now() - accountCreatedAt < 60_000);

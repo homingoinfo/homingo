@@ -18,6 +18,18 @@ const FEATURES = [
 const getErrorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
 
+const getAuthCallbackUrl = () => {
+  const hostname = window.location.hostname;
+  const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1';
+  const appUrl = (import.meta.env.VITE_PUBLIC_APP_URL as string | undefined)?.replace(/\/$/, '');
+
+  if (!isLocalhost && appUrl) {
+    return `${appUrl}/auth/callback`;
+  }
+
+  return `${window.location.origin}/auth/callback`;
+};
+
 const Auth = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -56,7 +68,7 @@ const Auth = () => {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
+          redirectTo: getAuthCallbackUrl(),
         },
       });
       if (error) throw error;
@@ -87,7 +99,7 @@ const Auth = () => {
         const { error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+          options: { emailRedirectTo: getAuthCallbackUrl() },
         });
         if (error) throw error;
         toast({ title: 'Account created', description: 'Check your email to confirm the account.' });

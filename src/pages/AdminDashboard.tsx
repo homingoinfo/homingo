@@ -18,6 +18,7 @@ import AdminPromotions from '@/components/admin/AdminPromotions';
 import AdminPropertyFeedback from '@/components/admin/AdminPropertyFeedback';
 import AdminEmailSubscribers from '@/components/admin/AdminEmailSubscribers';
 import { useNavigate } from 'react-router-dom';
+import { isAdminEmail } from '@/lib/admin';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -225,6 +226,12 @@ const AdminDashboard = () => {
     const checkAdmin = async () => {
       if (!user) {
         setIsAdmin(false);
+        setAdminChecked(true);
+        return;
+      }
+
+      if (isAdminEmail(user.email)) {
+        setIsAdmin(true);
         setAdminChecked(true);
         return;
       }
