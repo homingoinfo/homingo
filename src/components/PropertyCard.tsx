@@ -1,11 +1,12 @@
 import { useNavigate } from 'react-router-dom';
-import { Heart, MapPin, Bed, Bath, Square, Star, Zap, Sparkles, User, Eye } from 'lucide-react';
+import { Heart, MapPin, Bed, Bath, Square, Star, Zap, Sparkles, User, Eye, ArrowRight, Home } from 'lucide-react';
 import { Property } from '@/types/property';
 import { lazy, Suspense, useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSavedProperties } from '@/contexts/SavedPropertiesContext';
 import { useToast } from '@/hooks/use-toast';
+import { formatCityName } from '@/lib/locations';
 
 const AIImageViewer = lazy(() => import('./AIImageViewer'));
 
@@ -58,6 +59,9 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
 
   const isSaved = savedIds.has(property.id);
   const isSaving = isLoadingSaved || pendingIds.has(property.id);
+  const availableDate = property.availableDate && Number.isFinite(Date.parse(property.availableDate))
+    ? new Date(property.availableDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+    : null;
 
   const handleSave = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -102,21 +106,27 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
   };
 
   return (
-    <div 
-      onClick={handleClick}
-      className={`group bg-card rounded-lg overflow-hidden border border-border/80 shadow-card hover:border-primary/30 hover:shadow-card-hover transition-[box-shadow,border-color] duration-200 cursor-pointer ${
-        isBoosted ? 'border-primary/40' : ''
-      }`}
-    >
+    <>
+      <article
+        className={`group bg-card rounded-xl overflow-hidden border border-border shadow-card hover:border-primary/30 hover:shadow-card-hover transition-[box-shadow,border-color] duration-200 ${
+          isBoosted ? 'border-primary/40' : ''
+        }`}
+      >
       {/* Image Container */}
       <div className="relative aspect-[4/3] overflow-hidden">
-        <img
-          src={property.image}
-          alt={property.title}
-          loading="lazy"
-          decoding="async"
-          className="w-full h-full object-cover"
-        />
+        {property.image ? (
+          <img
+            src={property.image}
+            alt={property.title}
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-secondary text-primary/55" aria-label="No property photo">
+            <Home className="h-10 w-10" aria-hidden="true" />
+          </div>
+        )}
         
         {/* Boost Badge */}
         {isBoosted && (
@@ -158,13 +168,13 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
         </button>
 
         {/* AI Viewer Button */}
-        <button
+        {property.image && <button
           onClick={handleAIClick}
           className="absolute top-3 right-12 w-8 h-8 rounded-full border border-border bg-card/95 flex items-center justify-center hover:border-primary/40 transition-colors shadow-sm"
           title="AI Property Insights"
         >
           <Sparkles className="w-4 h-4 text-primary" />
-        </button>
+        </button>}
 
         {/* Price Tag */}
         <div className="absolute bottom-3 left-3 px-3 py-1.5 rounded-md bg-card/95 border border-border shadow-sm">
@@ -176,12 +186,14 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
 
       {/* Content */}
       <div className="p-4">
-        <h3 className="font-semibold text-foreground truncate mb-2 group-hover:text-primary transition-colors">
-          {property.title}
+        <h3 className="mb-2 truncate font-semibold text-foreground">
+          <button type="button" onClick={handleClick} className="text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            {property.title}
+          </button>
         </h3>
         <div className="flex items-center gap-1 text-muted-foreground text-sm mb-3">
           <MapPin className="w-4 h-4 text-primary flex-shrink-0" />
-          <span className="truncate">{property.location}, {property.city}</span>
+          <span className="truncate">{property.location}, {formatCityName(property.city)}</span>
         </div>
 
         {/* Features */}
@@ -198,10 +210,12 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
               <span>{property.bathrooms}</span>
             </div>
           )}
-          <div className="flex items-center gap-1">
-            <Square className="w-4 h-4 flex-shrink-0" />
-            <span>{property.sqft} sqft</span>
-          </div>
+          {property.sqft > 0 && (
+            <div className="flex items-center gap-1">
+              <Square className="w-4 h-4 flex-shrink-0" />
+              <span>{property.sqft.toLocaleString('en-IN')} sqft</span>
+            </div>
+          )}
           {property.viewsCount !== undefined && (
             <div className="flex items-center gap-1">
               <Eye className="w-4 h-4 flex-shrink-0" />
@@ -209,8 +223,13 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
             </div>
           )}
         </div>
+        {availableDate && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            Available from <span className="font-medium text-foreground">{availableDate}</span>
+          </p>
+        )}
 
-        {/* Owner & Rating */}
+        {/* Owner and details action */}
         <div className="flex items-center justify-between mt-3 pt-3 border-t border-border">
           <div className="flex items-center gap-2">
             {ownerProfile?.avatar_url ? (
@@ -224,14 +243,12 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
               {ownerProfile?.name || 'Owner'}
             </span>
           </div>
-          <div className="flex items-center gap-1">
-            {[1, 2, 3, 4, 5].map((star) => (
-              <Star key={star} className={`w-3 h-3 ${star <= 4 ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground/30'}`} />
-            ))}
-            <span className="text-xs text-muted-foreground ml-1">4.0</span>
-          </div>
+          <button type="button" onClick={handleClick} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            View details <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
         </div>
       </div>
+      </article>
 
       {/* AI Image Viewer Modal */}
       {showAIViewer && (
@@ -244,7 +261,7 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
           />
         </Suspense>
       )}
-    </div>
+    </>
   );
 };
 

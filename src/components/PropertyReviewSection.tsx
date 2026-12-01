@@ -44,6 +44,12 @@ const formatReviewDate = (value: string) => {
   return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
+const getErrorMessage = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'message' in error &&
+  typeof error.message === 'string'
+    ? error.message
+    : 'Please try again.';
+
 interface PropertyReviewSectionProps {
   propertyId: string;
   ownerName: string;
@@ -71,6 +77,7 @@ const PropertyReviewSection = ({
   const [newReviewRating, setNewReviewRating] = useState(0);
   const [hoverRating, setHoverRating] = useState(0);
   const [newReviewText, setNewReviewText] = useState('');
+  const [reviewFieldErrors, setReviewFieldErrors] = useState<{ rating?: string; comment?: string }>({});
   const [comments, setComments] = useState<Comment[]>([]);
   const [isLoadingComments, setIsLoadingComments] = useState(isPersistedProperty);
   const [commentsError, setCommentsError] = useState<string | null>(null);
@@ -134,6 +141,7 @@ const PropertyReviewSection = ({
     setIsLoadingComments(isPersistedProperty);
     setNewReviewRating(0);
     setNewReviewText('');
+    setReviewFieldErrors({});
     setNewComment('');
     setActiveTab('reviews');
     setIsLoadingReviews(isPersistedProperty);
@@ -151,7 +159,7 @@ const PropertyReviewSection = ({
       })
       .catch((error: unknown) => {
         console.error('Failed to load property reviews:', error);
-        if (active) setReviewLoadError('Reviews could not be loaded. Please try again.');
+        if (active) setReviewLoadError(`Reviews could not be loaded: ${getErrorMessage(error)}`);
       })
       .finally(() => {
         if (active) setIsLoadingReviews(false);
@@ -163,7 +171,7 @@ const PropertyReviewSection = ({
       })
       .catch((error: unknown) => {
         console.error('Failed to load property comments:', error);
-        if (active) setCommentsError('Comments could not be loaded. Please try again.');
+        if (active) setCommentsError(`Comments could not be loaded: ${getErrorMessage(error)}`);
       })
       .finally(() => {
         if (active) setIsLoadingComments(false);
@@ -181,7 +189,7 @@ const PropertyReviewSection = ({
       setReviews(await loadPropertyReviews());
     } catch (error: unknown) {
       console.error('Failed to load property reviews:', error);
-      setReviewLoadError('Reviews could not be loaded. Please try again.');
+      setReviewLoadError(`Reviews could not be loaded: ${getErrorMessage(error)}`);
     } finally {
       setIsLoadingReviews(false);
     }
@@ -194,7 +202,7 @@ const PropertyReviewSection = ({
       setComments(await loadPropertyComments());
     } catch (error: unknown) {
       console.error('Failed to load property comments:', error);
-      setCommentsError('Comments could not be loaded. Please try again.');
+      setCommentsError(`Comments could not be loaded: ${getErrorMessage(error)}`);
     } finally {
       setIsLoadingComments(false);
     }
@@ -222,8 +230,13 @@ const PropertyReviewSection = ({
       toast({ title: 'Reviews unavailable', description: 'Reviews can be added to posted properties only.' });
       return;
     }
-    if (newReviewRating === 0 || !newReviewText.trim()) {
-      toast({ title: 'Incomplete review', description: 'Please add a rating and comment', variant: 'destructive' });
+    const errors = {
+      rating: newReviewRating === 0 ? 'Choose a star rating.' : undefined,
+      comment: newReviewText.trim() ? undefined : 'Write a comment for your review.',
+    };
+    if (errors.rating || errors.comment) {
+      setReviewFieldErrors(errors);
+      toast({ title: 'Incomplete review', description: 'Fill in the highlighted fields.', variant: 'destructive' });
       return;
     }
     setIsSubmittingReview(true);
@@ -251,12 +264,13 @@ const PropertyReviewSection = ({
       setReviews(await loadPropertyReviews());
       setNewReviewRating(0);
       setNewReviewText('');
+      setReviewFieldErrors({});
       toast({ title: 'Review saved', description: 'Your review is linked to this property.' });
     } catch (error: unknown) {
       console.error('Failed to save property review:', error);
       toast({
         title: 'Review could not be saved',
-        description: error instanceof Error ? error.message : 'Please try again.',
+        description: getErrorMessage(error),
         variant: 'destructive',
       });
     } finally {
@@ -298,7 +312,7 @@ const PropertyReviewSection = ({
       console.error('Failed to save property comment:', error);
       toast({
         title: 'Comment could not be saved',
-        description: error instanceof Error ? error.message : 'Please try again.',
+        description: getErrorMessage(error),
         variant: 'destructive',
       });
     } finally {
@@ -343,9 +357,9 @@ const PropertyReviewSection = ({
       console.error('Failed to submit property report:', error);
       toast({
         title: 'Report could not be submitted',
-        description: error instanceof Error && error.message.includes('property_reports_property_id_reporter_id_key')
+        description: getErrorMessage(error).includes('property_reports_property_id_reporter_id_key')
           ? 'You have already reported this listing.'
-          : error instanceof Error ? error.message : 'Please try again.',
+          : getErrorMessage(error),
         variant: 'destructive',
       });
     } finally {
@@ -438,11 +452,24 @@ const PropertyReviewSection = ({
           {isPersistedProperty ? (
           <div className="bg-card rounded-xl border border-border p-4 space-y-3">
             <h4 className="font-medium text-foreground">Write a Review</h4>
-            <div className="flex gap-1">
+            <p className="text-xs text-muted-foreground">Rating and comment are required.</p>
+            <div
+              className={`flex w-fit gap-1 rounded-md ${reviewFieldErrors.rating ? 'ring-2 ring-destructive ring-offset-2' : ''}`}
+              role="group"
+              aria-label="Review rating"
+              aria-required="true"
+              aria-invalid={Boolean(reviewFieldErrors.rating)}
+            >
               {[1, 2, 3, 4, 5].map((star) => (
                 <button
                   key={star}
-                  onClick={() => setNewReviewRating(star)}
+                  type="button"
+                  aria-label={`${star} star${star === 1 ? '' : 's'}`}
+                  aria-pressed={newReviewRating === star}
+                  onClick={() => {
+                    setNewReviewRating(star);
+                    setReviewFieldErrors(previous => ({ ...previous, rating: undefined }));
+                  }}
                   onMouseEnter={() => setHoverRating(star)}
                   onMouseLeave={() => setHoverRating(0)}
                 >
@@ -456,13 +483,22 @@ const PropertyReviewSection = ({
                 </button>
               ))}
             </div>
+            {reviewFieldErrors.rating && <p className="text-xs text-destructive">{reviewFieldErrors.rating}</p>}
             <Textarea
               placeholder="Share your experience about this property..."
               value={newReviewText}
-              onChange={(e) => setNewReviewText(e.target.value)}
-              className="resize-none"
+              onChange={(e) => {
+                setNewReviewText(e.target.value);
+                if (e.target.value.trim()) {
+                  setReviewFieldErrors(previous => ({ ...previous, comment: undefined }));
+                }
+              }}
+              aria-required="true"
+              aria-invalid={Boolean(reviewFieldErrors.comment)}
+              className={`resize-none ${reviewFieldErrors.comment ? 'border-destructive ring-1 ring-destructive' : ''}`}
               rows={3}
             />
+            {reviewFieldErrors.comment && <p className="text-xs text-destructive">{reviewFieldErrors.comment}</p>}
             <Button onClick={handleSubmitReview} disabled={isSubmittingReview} className="gap-2">
               <Send className="w-4 h-4" /> {isSubmittingReview ? 'Saving...' : 'Submit Review'}
             </Button>

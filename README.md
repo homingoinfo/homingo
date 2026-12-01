@@ -87,10 +87,37 @@ This project is built with:
 
 Simply open [towny](https://towny.dev/projects/REPLACE_WITH_PROJECT_ID) and click on Share -> Publish.
 
+For other deployment platforms, add these environment variables to the production environment before building:
+
+```text
+VITE_SUPABASE_URL=your-supabase-project-url
+VITE_SUPABASE_PUBLISHABLE_KEY=your-supabase-publishable-key
+```
+
+These are embedded into the frontend at build time, so redeploy after adding or changing them. The app displays a configuration message if either value is missing.
+
+Google sign-in and email confirmation callbacks use `https://www.homingo.site/auth/callback` in production and the local origin during development. Set the Supabase Auth Site URL to `https://www.homingo.site` and add `https://www.homingo.site/auth/callback` and `https://homingo.site/auth/callback` to the Redirect URLs list. In Google Cloud, keep the authorized redirect URI set to Supabase's callback URL (`https://<project-ref>.supabase.co/auth/v1/callback`), not your custom domain.
+
+The site loads the Google Tag Manager container `GTM-W2LFNSQH`. In Google Tag Manager, create a **Google tag** with ID `G-42KTEK0VT8`, set its trigger to **Initialization - All Pages** (or **All Pages**), then submit and publish the container. Do not also add this GA4 ID as a direct `gtag.js` snippet to the site, or page visits may be counted twice.
+
+Apply database changes and deploy the authentication functions before publishing frontend updates:
+
+```sh
+supabase db push --project-ref <project-ref>
+supabase functions deploy password-login --project-ref <project-ref>
+supabase functions deploy complete-google-profile --project-ref <project-ref>
+```
+
+The database migrations include the private `property_drafts` table used to autosave unfinished ads to My Ads, admin read policies for user/property records, and the primary admin's database role. Apply the migrations before deploying these frontend updates.
+
+For the Password Verification Attempt hook, apply the database migration, then select `public.hook_password_verification_attempt(event jsonb)` under **Supabase Dashboard → Authentication → Hooks → Password Verification Attempt**. This hook is available on Supabase Team and Enterprise plans. It permits one failed password verification per user every 10 seconds.
+
 ## Can I connect a custom domain to my towny project?
 
 Yes, you can!
 
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
+For the Towny-hosted project, navigate to Project > Settings > Domains and click Connect Domain. For a Vercel deployment, open the Vercel project > Settings > Domains, add `homingo.site` (and optionally `www.homingo.site`), then configure the DNS records shown by Vercel at your domain registrar. Wait for DNS verification and HTTPS provisioning, then update Supabase Auth URL Configuration as described above. If Firebase phone authentication is enabled, also add `homingo.site` and `www.homingo.site` to Firebase Authentication's authorized domains. Redeploy the `password-login` Edge Function after adding a new frontend domain to its CORS allowlist.
+
+The production Vercel hostname `homingo-homingoinfo.vercel.app` redirects to `https://www.homingo.site`, including auth callback paths. Keep the Supabase Site URL and allowed callback URLs set to the custom domain as described above.
 
 Read more here: [Setting up a custom domain](https://docs.towny.dev/features/custom-domain#custom-domain)

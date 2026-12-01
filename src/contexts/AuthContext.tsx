@@ -47,11 +47,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const signUp = async (email: string, password: string, name: string) => {
+    const { hostname, origin } = window.location;
+    const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1';
+    const callbackOrigin = isLocalhost ? origin : 'https://www.homingo.site';
     const { error } = await supabase.auth.signUp({
       email,
       password,
       options: {
-        emailRedirectTo: `${window.location.origin}/`,
+        emailRedirectTo: `${callbackOrigin}/auth/callback`,
         data: { full_name: name },
       },
     });
@@ -59,8 +62,22 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const signIn = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    return { error };
+    const { data, error } = await supabase.functions.invoke<{
+      ok: boolean;
+      message?: string;
+      session?: Pick<Session, 'access_token' | 'refresh_token'>;
+    }>('password-login', { body: { email, password } });
+
+    if (error) {
+      return { error: new Error(error.message) };
+    }
+
+    if (!data?.ok || !data.session?.access_token || !data.session.refresh_token) {
+      return { error: new Error(data?.message || 'Sign-in failed. Please try again.') };
+    }
+
+    const { error: sessionError } = await supabase.auth.setSession(data.session);
+    return { error: sessionError };
   };
 
   const signOut = async () => {

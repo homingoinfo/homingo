@@ -104,6 +104,14 @@ type DashboardStats = {
   reportedProperties: number;
 };
 
+const getAdminErrorMessage = (error: unknown) => {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string') {
+    return error.message;
+  }
+  return 'An unexpected database error occurred.';
+};
+
 const AdminDashboard = () => {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
@@ -126,6 +134,7 @@ const AdminDashboard = () => {
     totalLeads: 0, todayLeads: 0, premiumUsers: 0, reportedProperties: 0,
   });
   const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState<string | null>(null);
 
   // Users
   const [users, setUsers] = useState<UserWithRole[]>([]);
@@ -261,6 +270,7 @@ const AdminDashboard = () => {
   // Fetch dashboard stats
   const fetchStats = async () => {
     setStatsLoading(true);
+    setStatsError(null);
     try {
       const [profilesRes, propertiesRes, leadsRes, premiumRes] = await Promise.all([
         supabase.from('profiles').select('user_id', { count: 'exact', head: true }),
@@ -268,6 +278,16 @@ const AdminDashboard = () => {
         supabase.from('chat_leads').select('id, created_at'),
         supabase.from('premium_orders').select('user_id').eq('status', 'paid'),
       ]);
+
+      const queryErrors = [
+        profilesRes.error ? `users: ${profilesRes.error.message}` : null,
+        propertiesRes.error ? `properties: ${propertiesRes.error.message}` : null,
+        leadsRes.error ? `leads: ${leadsRes.error.message}` : null,
+        premiumRes.error ? `premium orders: ${premiumRes.error.message}` : null,
+      ].filter((message): message is string => message !== null);
+      if (queryErrors.length > 0) {
+        throw new Error(queryErrors.join('; '));
+      }
 
       const props = propertiesRes.data || [];
       const allLeads = leadsRes.data || [];
@@ -285,22 +305,29 @@ const AdminDashboard = () => {
       });
     } catch (err) {
       console.error('Stats error:', err);
+      setStatsError(getAdminErrorMessage(err));
+    } finally {
+      setStatsLoading(false);
     }
-    setStatsLoading(false);
   };
 
   // Fetch users
   const fetchUsers = async () => {
     setUsersLoading(true);
     try {
-      const { data: profiles } = await supabase.from('profiles').select('*').order('created_at', { ascending: false });
-      const { data: roles } = await supabase.from('user_roles').select('user_id, role');
-      const { data: trusts } = await supabase.from('user_trust').select('user_id, trust_level, is_suspended, total_posts, total_reports_received');
+      const [profilesResult, rolesResult, trustsResult] = await Promise.all([
+        supabase.from('profiles').select('*').order('created_at', { ascending: false }),
+        supabase.from('user_roles').select('user_id, role'),
+        supabase.from('user_trust').select('user_id, trust_level, is_suspended, total_posts, total_reports_received'),
+      ]);
+      if (profilesResult.error) throw profilesResult.error;
+      if (rolesResult.error) throw rolesResult.error;
+      if (trustsResult.error) throw trustsResult.error;
 
-      const roleMap = new Map((roles || []).map(r => [r.user_id, r.role]));
-      const trustMap = new Map((trusts || []).map(t => [t.user_id, t]));
+      const roleMap = new Map((rolesResult.data || []).map(r => [r.user_id, r.role]));
+      const trustMap = new Map((trustsResult.data || []).map(t => [t.user_id, t]));
 
-      const combined: UserWithRole[] = (profiles || []).map(p => ({
+      const combined: UserWithRole[] = (profilesResult.data || []).map(p => ({
         ...p,
         role: roleMap.get(p.user_id) || 'tenant',
         trust_level: trustMap.get(p.user_id)?.trust_level || 'new',
@@ -312,52 +339,95 @@ const AdminDashboard = () => {
       setUsers(combined);
     } catch (err) {
       console.error('Users error:', err);
+      toast({
+        title: 'Could not load users',
+        description: getAdminErrorMessage(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setUsersLoading(false);
     }
-    setUsersLoading(false);
   };
 
   // Fetch properties
   const fetchProperties = async () => {
     setPropertiesLoading(true);
     try {
-      const { data } = await supabase.from('properties').select('*').order('created_at', { ascending: false });
+      const { data, error } = await supabase.from('properties').select('*').order('created_at', { ascending: false });
+      if (error) throw error;
       setProperties(data || []);
     } catch (err) {
       console.error('Properties error:', err);
+      toast({
+        title: 'Could not load properties',
+        description: getAdminErrorMessage(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setPropertiesLoading(false);
     }
-    setPropertiesLoading(false);
   };
 
   // Fetch leads
   const fetchLeads = async () => {
     setLeadsLoading(true);
     try {
-      const { data } = await supabase.from('chat_leads').select('*').order('created_at', { ascending: false });
+      const { data, error } = await supabase.from('chat_leads').select('*').order('created_at', { ascending: false });
+      if (error) throw error;
       setLeads(data || []);
     } catch (err) {
       console.error('Leads error:', err);
+      toast({
+        title: 'Could not load leads',
+        description: getAdminErrorMessage(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setLeadsLoading(false);
     }
-    setLeadsLoading(false);
   };
 
   // Fetch user preferences
   const fetchUserPreferences = async () => {
     setPrefsLoading(true);
-    const { data } = await supabase.from('user_preferences').select('*').order('updated_at', { ascending: false });
-    setUserPreferences(data || []);
-    setPrefsLoading(false);
+    try {
+      const { data, error } = await supabase.from('user_preferences').select('*').order('updated_at', { ascending: false });
+      if (error) throw error;
+      setUserPreferences(data || []);
+    } catch (err) {
+      console.error('User preferences error:', err);
+      toast({
+        title: 'Could not load user preferences',
+        description: getAdminErrorMessage(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setPrefsLoading(false);
+    }
   };
 
   // Fetch featured properties
   const fetchFeaturedProps = async () => {
     setFeaturedLoading(true);
-    const [featRes, premRes] = await Promise.all([
-      supabase.from('featured_properties').select('*, properties(id, title, city, area, rent, user_id, property_type, images)').order('display_order', { ascending: true }),
-      supabase.from('premium_orders').select('*').eq('status', 'paid').order('created_at', { ascending: false }),
-    ]);
-    setFeaturedProps(featRes.data || []);
-    setPremiumUsers(premRes.data || []);
-    setFeaturedLoading(false);
+    try {
+      const [featRes, premRes] = await Promise.all([
+        supabase.from('featured_properties').select('*, properties(id, title, city, area, rent, user_id, property_type, images)').order('display_order', { ascending: true }),
+        supabase.from('premium_orders').select('*').eq('status', 'paid').order('created_at', { ascending: false }),
+      ]);
+      if (featRes.error) throw featRes.error;
+      if (premRes.error) throw premRes.error;
+      setFeaturedProps(featRes.data || []);
+      setPremiumUsers(premRes.data || []);
+    } catch (err) {
+      console.error('Featured properties error:', err);
+      toast({
+        title: 'Could not load featured or premium data',
+        description: getAdminErrorMessage(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setFeaturedLoading(false);
+    }
   };
 
   const handleAddFeatured = async () => {
@@ -403,6 +473,15 @@ const AdminDashboard = () => {
         supabase.from('daily_scratch_cards').select('*').order('created_at', { ascending: false }).limit(100),
         supabase.from('referrals').select('*').order('created_at', { ascending: false }),
       ]);
+      const failedQuery = [
+        codesRes.error ? `referral codes: ${codesRes.error.message}` : null,
+        withdrawRes.error ? `withdrawals: ${withdrawRes.error.message}` : null,
+        coinsRes.error ? `coins: ${coinsRes.error.message}` : null,
+        scratchRes.error ? `scratch cards: ${scratchRes.error.message}` : null,
+        referralsRes.error ? `referrals: ${referralsRes.error.message}` : null,
+      ].filter((message): message is string => message !== null);
+      if (failedQuery.length > 0) throw new Error(failedQuery.join('; '));
+
       setReferralCodes(codesRes.data || []);
       setWithdrawals(withdrawRes.data || []);
       setUserCoins(coinsRes.data || []);
@@ -410,8 +489,14 @@ const AdminDashboard = () => {
       setReferrals(referralsRes.data || []);
     } catch (err) {
       console.error('Referral data error:', err);
+      toast({
+        title: 'Could not load referral data',
+        description: getAdminErrorMessage(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setRefWithdrawLoading(false);
     }
-    setRefWithdrawLoading(false);
   };
 
   const handleWithdrawalAction = async (id: string, status: 'approved' | 'rejected') => {
@@ -846,16 +931,23 @@ const AdminDashboard = () => {
   const fetchSentNotifications = async () => {
     setSentNotifsLoading(true);
     try {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('user_notifications')
         .select('*')
         .order('created_at', { ascending: false })
         .limit(50);
+      if (error) throw error;
       setSentNotifications(data || []);
     } catch (err) {
       console.error('Sent notifications error:', err);
+      toast({
+        title: 'Could not load notifications',
+        description: getAdminErrorMessage(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setSentNotifsLoading(false);
     }
-    setSentNotifsLoading(false);
   };
 
   // Admin notification actions
@@ -907,7 +999,15 @@ const AdminDashboard = () => {
 
 
   const fetchAdminCount = async () => {
-    const { count } = await supabase.from('user_roles').select('*', { count: 'exact', head: true }).eq('role', 'admin');
+    const { count, error } = await supabase.from('user_roles').select('*', { count: 'exact', head: true }).eq('role', 'admin');
+    if (error) {
+      toast({
+        title: 'Could not load administrator count',
+        description: getAdminErrorMessage(error),
+        variant: 'destructive',
+      });
+      return;
+    }
     setAdminCount(count || 0);
   };
 
@@ -1054,16 +1154,20 @@ const AdminDashboard = () => {
     setStatDetailData([]);
     try {
       if (label === 'Total Users' || label === 'Total Inquiries') {
-        const { data } = await supabase.from('profiles').select('user_id, name, phone, created_at, location').order('created_at', { ascending: false });
+        const { data, error } = await supabase.from('profiles').select('user_id, name, phone, created_at, location').order('created_at', { ascending: false });
+        if (error) throw error;
         setStatDetailData(data || []);
       } else if (label === 'Total Properties') {
-        const { data } = await supabase.from('properties').select('id, title, city, area, rent, property_type, status, is_hidden, created_at').order('created_at', { ascending: false });
+        const { data, error } = await supabase.from('properties').select('id, title, city, area, rent, property_type, status, is_hidden, created_at').order('created_at', { ascending: false });
+        if (error) throw error;
         setStatDetailData(data || []);
       } else if (label === 'Active Listings') {
-        const { data } = await supabase.from('properties').select('id, title, city, area, rent, property_type, created_at').eq('status', 'active').eq('is_hidden', false).order('created_at', { ascending: false });
+        const { data, error } = await supabase.from('properties').select('id, title, city, area, rent, property_type, created_at').eq('status', 'active').eq('is_hidden', false).order('created_at', { ascending: false });
+        if (error) throw error;
         setStatDetailData(data || []);
       } else if (label === 'Hidden') {
-        const { data } = await supabase.from('properties').select('id, title, city, area, rent, hidden_reason, created_at').eq('is_hidden', true).order('created_at', { ascending: false });
+        const { data, error } = await supabase.from('properties').select('id, title, city, area, rent, hidden_reason, created_at').eq('is_hidden', true).order('created_at', { ascending: false });
+        if (error) throw error;
         setStatDetailData(data || []);
       } else if (label === 'Total Leads' || label === "Today's Leads") {
         let query = supabase.from('chat_leads').select('*').order('created_at', { ascending: false });
@@ -1071,26 +1175,36 @@ const AdminDashboard = () => {
           const today = new Date().toISOString().slice(0, 10);
           query = query.gte('created_at', today);
         }
-        const { data } = await query;
+        const { data, error } = await query;
+        if (error) throw error;
         setStatDetailData(data || []);
       } else if (label === 'Premium Users') {
-        const { data } = await supabase.from('premium_orders').select('user_id, plan_id, amount, status, paid_at, expires_at').eq('status', 'paid').order('paid_at', { ascending: false });
+        const { data, error } = await supabase.from('premium_orders').select('user_id, plan_id, amount, status, paid_at, expires_at').eq('status', 'paid').order('paid_at', { ascending: false });
+        if (error) throw error;
         setStatDetailData(data || []);
       } else if (label === 'Reported') {
-        const { data } = await supabase.from('properties').select('id, title, city, area, report_count, is_hidden, created_at').gt('report_count', 0).order('report_count', { ascending: false });
+        const { data, error } = await supabase.from('properties').select('id, title, city, area, report_count, is_hidden, created_at').gt('report_count', 0).order('report_count', { ascending: false });
+        if (error) throw error;
         setStatDetailData(data || []);
       } else if (label === 'Today') {
         const today = new Date().toISOString().slice(0, 10);
-        const { data } = await supabase.from('chat_leads').select('*').gte('created_at', today).order('created_at', { ascending: false });
+        const { data, error } = await supabase.from('chat_leads').select('*').gte('created_at', today).order('created_at', { ascending: false });
+        if (error) throw error;
         setStatDetailData(data || []);
       } else if (label === 'Locations') {
-        const { data } = await supabase.from('chat_leads').select('location');
+        const { data, error } = await supabase.from('chat_leads').select('location');
+        if (error) throw error;
         const locs: Record<string, number> = {};
         (data || []).forEach(d => { const l = d.location.toLowerCase(); locs[l] = (locs[l] || 0) + 1; });
         setStatDetailData(Object.entries(locs).map(([location, count]) => ({ location, count })).sort((a, b) => b.count - a.count));
       }
     } catch (err) {
       console.error('Detail fetch error:', err);
+      toast({
+        title: 'Could not load dashboard details',
+        description: getAdminErrorMessage(err),
+        variant: 'destructive',
+      });
     }
   };
 
@@ -1182,21 +1296,30 @@ const AdminDashboard = () => {
                 <RefreshCw className={`w-4 h-4 mr-2 ${statsLoading ? 'animate-spin' : ''}`} /> Refresh
               </Button>
             </div>
+            {statsError && (
+              <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm">
+                <p className="font-medium text-destructive">Dashboard data could not be loaded.</p>
+                <p className="mt-1 text-muted-foreground">{statsError}</p>
+                <p className="mt-1 text-muted-foreground">
+                  Confirm the Supabase migrations are applied and this account has the admin database role, then refresh.
+                </p>
+              </div>
+            )}
             {statsLoading ? (
               <div className="flex items-center justify-center py-12"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>
             ) : (
               <>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <StatCard icon={Users} label="Total Users" value={stats.totalUsers} />
-                  <StatCard icon={Home} label="Total Properties" value={stats.totalProperties} color="text-blue-500" bg="bg-blue-500/10" />
-                  <StatCard icon={CheckCircle} label="Active Listings" value={stats.activeProperties} color="text-green-500" bg="bg-green-500/10" />
-                  <StatCard icon={EyeOff} label="Hidden" value={stats.hiddenProperties} color="text-orange-500" bg="bg-orange-500/10" />
+                  <StatCard icon={Users} label="Total Users" value={statsError ? '—' : stats.totalUsers} />
+                  <StatCard icon={Home} label="Total Properties" value={statsError ? '—' : stats.totalProperties} color="text-blue-500" bg="bg-blue-500/10" />
+                  <StatCard icon={CheckCircle} label="Active Listings" value={statsError ? '—' : stats.activeProperties} color="text-green-500" bg="bg-green-500/10" />
+                  <StatCard icon={EyeOff} label="Hidden" value={statsError ? '—' : stats.hiddenProperties} color="text-orange-500" bg="bg-orange-500/10" />
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <StatCard icon={MessageSquare} label="Total Leads" value={stats.totalLeads} />
-                  <StatCard icon={TrendingUp} label="Today's Leads" value={stats.todayLeads} color="text-green-500" bg="bg-green-500/10" />
-                  <StatCard icon={Crown} label="Premium Users" value={stats.premiumUsers} color="text-amber-500" bg="bg-amber-500/10" />
-                  <StatCard icon={AlertTriangle} label="Reported" value={stats.reportedProperties} color="text-red-500" bg="bg-red-500/10" />
+                  <StatCard icon={MessageSquare} label="Total Leads" value={statsError ? '—' : stats.totalLeads} />
+                  <StatCard icon={TrendingUp} label="Today's Leads" value={statsError ? '—' : stats.todayLeads} color="text-green-500" bg="bg-green-500/10" />
+                  <StatCard icon={Crown} label="Premium Users" value={statsError ? '—' : stats.premiumUsers} color="text-amber-500" bg="bg-amber-500/10" />
+                  <StatCard icon={AlertTriangle} label="Reported" value={statsError ? '—' : stats.reportedProperties} color="text-red-500" bg="bg-red-500/10" />
                 </div>
               </>
             )}

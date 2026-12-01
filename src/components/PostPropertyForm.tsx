@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { X, MapPin, Upload, Plus, Video, Trash2, Calendar, Loader2, LogIn, Star, Sparkles, AlertCircle } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -50,10 +50,95 @@ interface PostPropertyFormProps {
   isOpen: boolean;
   onClose: () => void;
   onPropertyAdded?: () => void;
+  draftId?: string | null;
 }
 
-type RequiredField = 'title' | 'propertyType' | 'tenantType' | 'rent' | 'city' | 'area' | 'contactNumber';
+type RequiredField = 'title' | 'propertyType' | 'tenantType' | 'rent' | 'city' | 'area' | 'contactNumber' | 'images';
 type FieldErrors = Partial<Record<RequiredField, string>> & { roommateLookingFor?: string };
+type PropertyFormData = {
+  title: string;
+  propertyType: string;
+  furnishing: string;
+  tenantType: string;
+  rent: string;
+  securityDeposit: string;
+  dailyRent: string;
+  city: string;
+  area: string;
+  address: string;
+  bedrooms: string;
+  bathrooms: string;
+  sqft: string;
+  description: string;
+  contactNumber: string;
+  sharingType: string;
+  mealIncluded: string;
+  roomType: string;
+  starRating: string;
+  plotArea: string;
+  facing: string;
+  isFeatured: boolean;
+};
+type SavedDraft = { id: string; videoPaths: string[] };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const INITIAL_FORM_DATA: PropertyFormData = {
+  title: '',
+  propertyType: '',
+  furnishing: '',
+  tenantType: '',
+  rent: '',
+  securityDeposit: '',
+  dailyRent: '',
+  city: '',
+  area: '',
+  address: '',
+  bedrooms: '',
+  bathrooms: '',
+  sqft: '',
+  description: '',
+  contactNumber: '',
+  sharingType: '',
+  mealIncluded: '',
+  roomType: '',
+  starRating: '',
+  plotArea: '',
+  facing: '',
+  isFeatured: false,
+};
+
+const restoreFormData = (value: unknown): PropertyFormData => {
+  const saved = isRecord(value) ? value : {};
+  const readString = (key: keyof PropertyFormData) =>
+    typeof saved[key] === 'string' ? saved[key] : '';
+
+  return {
+    title: readString('title'),
+    propertyType: readString('propertyType'),
+    furnishing: readString('furnishing'),
+    tenantType: readString('tenantType'),
+    rent: readString('rent'),
+    securityDeposit: readString('securityDeposit'),
+    dailyRent: readString('dailyRent'),
+    city: readString('city'),
+    area: readString('area'),
+    address: readString('address'),
+    bedrooms: readString('bedrooms'),
+    bathrooms: readString('bathrooms'),
+    sqft: readString('sqft'),
+    description: readString('description'),
+    contactNumber: readString('contactNumber'),
+    sharingType: readString('sharingType'),
+    mealIncluded: readString('mealIncluded'),
+    roomType: readString('roomType'),
+    starRating: readString('starRating'),
+    plotArea: readString('plotArea'),
+    facing: readString('facing'),
+    isFeatured: saved.isFeatured === true,
+  };
+};
 
 const REQUIRED_FIELDS: RequiredField[] = [
   'title',
@@ -63,6 +148,7 @@ const REQUIRED_FIELDS: RequiredField[] = [
   'city',
   'area',
   'contactNumber',
+  'images',
 ];
 
 const FieldError = ({ id, message }: { id: string; message?: string }) =>
@@ -84,6 +170,94 @@ const normalizeCity = (cityName: string) => {
   return indianCities.find((city) => city.toLowerCase() === normalized) || aliases[normalized] || cityName;
 };
 
+type ReverseGeocodedLocation = {
+  city: string;
+  area: string;
+  fullAddress: string;
+};
+
+const reverseGeocodeLocation = async (latitude: number, longitude: number): Promise<ReverseGeocodedLocation> => {
+  let nominatimLocation: ReverseGeocodedLocation | null = null;
+  let nominatimErrorMessage = 'No nearby address was returned.';
+
+  try {
+    const params = new URLSearchParams({
+      format: 'jsonv2',
+      lat: String(latitude),
+      lon: String(longitude),
+      zoom: '18',
+      addressdetails: '1',
+    });
+    const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${params.toString()}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) throw new Error(`OpenStreetMap lookup failed (${response.status}).`);
+
+    const result = await response.json() as {
+      address?: Record<string, string>;
+      display_name?: string;
+    };
+    if (!result.address) throw new Error('OpenStreetMap returned no address details.');
+
+    const address = result.address;
+    const city = address.city || address.town || address.village || address.state_district || '';
+    const area = address.suburb || address.neighbourhood || address.locality ||
+      address.quarter || address.city_district ||
+      address.residential || address.hamlet || address.road || '';
+    nominatimLocation = {
+      city,
+      area,
+      fullAddress: result.display_name || '',
+    };
+    if (area) return nominatimLocation;
+    nominatimErrorMessage = 'No locality or road was returned.';
+  } catch (error: unknown) {
+    nominatimErrorMessage = error instanceof Error ? error.message : nominatimErrorMessage;
+    console.warn('OpenStreetMap reverse geocoding failed; trying the nearby-location fallback:', error);
+  }
+
+  try {
+    const params = new URLSearchParams({
+      lon: String(longitude),
+      lat: String(latitude),
+      lang: 'en',
+      limit: '1',
+    });
+    const response = await fetch(`https://photon.komoot.io/reverse?${params.toString()}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) throw new Error(`Nearby-location lookup failed (${response.status}).`);
+
+    const result = await response.json() as {
+      features?: Array<{ properties?: Record<string, string> }>;
+    };
+    const place = result.features?.[0]?.properties;
+    if (!place) throw new Error('Nearby-location lookup returned no address details.');
+
+    const city = place.city || place.town || place.village || place.district || place.county || '';
+    const area = place.suburb || place.neighbourhood || place.locality ||
+      place.quarter || place.residential || place.street || place.name || city;
+    if (!city && !area) throw new Error('Nearby-location lookup returned no locality or road.');
+
+    const fullAddress = [place.name, place.street, area, city, place.state]
+      .filter((part, index, parts): part is string =>
+        typeof part === 'string' && part.trim().length > 0 && parts.indexOf(part) === index
+      )
+      .join(', ');
+
+    return { city, area, fullAddress };
+  } catch (error: unknown) {
+    if (nominatimLocation?.city) {
+      return {
+        ...nominatimLocation,
+        area: nominatimLocation.area || nominatimLocation.city,
+      };
+    }
+    const fallbackMessage = error instanceof Error ? error.message : 'Nearby-location lookup failed.';
+    throw new Error(`${nominatimErrorMessage} ${fallbackMessage}`);
+  }
+};
+
 const normalizeIndianMobileNumber = (value: string) => {
   const digits = value.replace(/\D/g, '');
   const localDigits = digits.startsWith('91') && (digits.length > 10 || value.trim().startsWith('+'))
@@ -92,7 +266,7 @@ const normalizeIndianMobileNumber = (value: string) => {
   return localDigits.replace(/^0+/, '').slice(0, 10);
 };
 
-const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyFormProps) => {
+const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: PostPropertyFormProps) => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -108,39 +282,19 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [availableDate, setAvailableDate] = useState<Date>();
   const [locationCoordinates, setLocationCoordinates] = useState<{ lat: number; lng: number } | null>(null);
+  const [savedVideoPaths, setSavedVideoPaths] = useState<string[]>([]);
+  const [isRestoringDraft, setIsRestoringDraft] = useState(false);
+  const [draftSaveState, setDraftSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const draftIdRef = useRef<string | null>(draftId);
+  const persistedVideoPathsRef = useRef<string[]>([]);
+  const uploadedDraftVideoPathsRef = useRef(new Map<File, string>());
+  const draftSavePromiseRef = useRef<Promise<SavedDraft | null> | null>(null);
 
   useEffect(() => {
     if (!isOpen) setFieldErrors({});
   }, [isOpen]);
   
-  const [formData, setFormData] = useState({
-    title: '',
-    propertyType: '',
-    furnishing: '',
-    tenantType: '',
-    rent: '',
-    securityDeposit: '',
-    dailyRent: '',
-    city: '',
-    area: '',
-    address: '',
-    bedrooms: '',
-    bathrooms: '',
-    sqft: '',
-    description: '',
-    contactNumber: '',
-    // PG specific
-    sharingType: '',
-    mealIncluded: '',
-    // Hotel specific
-    roomType: '',
-    starRating: '',
-    // Plot specific
-    plotArea: '',
-    facing: '',
-    // Featured ad
-    isFeatured: false,
-  });
+  const [formData, setFormData] = useState<PropertyFormData>(() => ({ ...INITIAL_FORM_DATA }));
 
   const propertyTypes = [
     { value: '1bhk', label: '1BHK' },
@@ -196,6 +350,10 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
   const isBHK = ['1bhk', '2bhk', '3bhk'].includes(formData.propertyType);
   const isCommercial = formData.propertyType === 'commercial';
   const isRoommate = formData.propertyType === 'roommate';
+  const visibleSavedVideoPaths = savedVideoPaths.filter(
+    (path) => !Array.from(uploadedDraftVideoPathsRef.current.values()).includes(path)
+  );
+  const selectedVideoCount = videos.length + visibleSavedVideoPaths.length;
 
   const numericFields = ['rent', 'securityDeposit', 'dailyRent', 'bedrooms', 'bathrooms', 'sqft', 'plotArea', 'starRating'];
 
@@ -274,6 +432,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
       setImages((prev) => [...prev, ...processedImages]);
       
       if (processedImages.length > 0) {
+        clearFieldError('images');
         toast({
           title: 'Images added',
           description: `${processedImages.length} image(s) with Homingo watermark`,
@@ -297,7 +456,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
     input.value = '';
     if (files.length === 0) return;
 
-    if (videos.length + files.length > 2) {
+    if (selectedVideoCount + files.length > 2) {
       toast({
         title: 'Maximum 2 videos allowed',
         variant: 'destructive',
@@ -335,72 +494,319 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
   };
 
   const removeVideo = (index: number) => {
-    setVideos((prev) => prev.filter((_, i) => i !== index));
+    const savedPath = visibleSavedVideoPaths[index];
+    if (savedPath) {
+      setSavedVideoPaths((previous) => previous.filter((path) => path !== savedPath));
+      return;
+    }
+
+    const fileIndex = index - visibleSavedVideoPaths.length;
+    const removedVideo = videos[fileIndex];
+    if (!removedVideo) return;
+    const uploadedPath = uploadedDraftVideoPathsRef.current.get(removedVideo);
+    if (uploadedPath) {
+      uploadedDraftVideoPathsRef.current.delete(removedVideo);
+      setSavedVideoPaths((previous) => previous.filter((path) => path !== uploadedPath));
+    }
+    setVideos((previous) => previous.filter((_, currentIndex) => currentIndex !== fileIndex));
   };
+
+  const hasDraftContent = Object.entries(formData).some(([key, value]) =>
+    key !== 'isFeatured' && typeof value === 'string' && value.trim().length > 0
+  ) || images.length > 0 || availableDate !== undefined ||
+    locationCoordinates !== null || videos.length > 0 || savedVideoPaths.length > 0;
+
+  const saveDraftNow = useCallback(async (): Promise<SavedDraft | null> => {
+    if (!user || !hasDraftContent) return null;
+
+    if (draftSavePromiseRef.current) {
+      await draftSavePromiseRef.current;
+    }
+
+    const savePromise = (async (): Promise<SavedDraft> => {
+      const uploadedDuringSave: string[] = [];
+      try {
+        const previouslyPersistedVideoPaths = persistedVideoPathsRef.current;
+        const videoPaths = [...savedVideoPaths];
+        for (const video of videos) {
+          let path = uploadedDraftVideoPathsRef.current.get(video);
+          if (!path) {
+            const extension = video.type.includes('webm')
+              ? 'webm'
+              : video.type === 'video/quicktime'
+                ? 'mov'
+                : 'mp4';
+            const uploadPath = `${user.id}/${crypto.randomUUID()}.${extension}`;
+            const { data, error } = await supabase.storage
+              .from('property-videos')
+              .upload(uploadPath, video, {
+                cacheControl: '3600',
+                contentType: video.type,
+                upsert: false,
+              });
+            if (error) throw new Error(`Video upload failed: ${error.message}`);
+            path = data.path;
+            uploadedDuringSave.push(path);
+            uploadedDraftVideoPathsRef.current.set(video, path);
+          }
+          if (!videoPaths.includes(path)) videoPaths.push(path);
+        }
+
+        const payload = {
+          user_id: user.id,
+          form_data: { ...formData },
+          images,
+          available_date: availableDate ? availableDate.toISOString().split('T')[0] : null,
+          latitude: locationCoordinates?.lat ?? null,
+          longitude: locationCoordinates?.lng ?? null,
+          video_paths: videoPaths,
+          updated_at: new Date().toISOString(),
+        };
+        const existingDraftId = draftIdRef.current;
+        const result = existingDraftId
+          ? await supabase
+            .from('property_drafts')
+            .update(payload)
+            .eq('id', existingDraftId)
+            .eq('user_id', user.id)
+            .select('id')
+            .single()
+          : await supabase
+            .from('property_drafts')
+            .insert(payload)
+            .select('id')
+            .single();
+
+        if (result.error) throw result.error;
+        draftIdRef.current = result.data.id;
+        persistedVideoPathsRef.current = videoPaths;
+        setSavedVideoPaths((previous) =>
+          previous.length === videoPaths.length &&
+          previous.every((path, index) => path === videoPaths[index])
+            ? previous
+            : videoPaths
+        );
+        setDraftSaveState('saved');
+
+        const removedVideoPaths = previouslyPersistedVideoPaths.filter(
+          (path) => !videoPaths.includes(path)
+        );
+        if (removedVideoPaths.length > 0) {
+          const { error: cleanupError } = await supabase.storage
+            .from('property-videos')
+            .remove(removedVideoPaths);
+          if (cleanupError) {
+            console.error('Could not remove deleted draft videos:', cleanupError);
+            toast({
+              title: 'Draft saved, but video cleanup failed',
+              description: cleanupError.message,
+              variant: 'destructive',
+            });
+          }
+        }
+
+        return { id: result.data.id, videoPaths };
+      } catch (error) {
+        if (uploadedDuringSave.length > 0) {
+          const { error: cleanupError } = await supabase.storage
+            .from('property-videos')
+            .remove(uploadedDuringSave);
+          if (cleanupError) console.error('Could not clean up videos from failed draft save:', cleanupError);
+          for (const [file, path] of uploadedDraftVideoPathsRef.current) {
+            if (uploadedDuringSave.includes(path)) uploadedDraftVideoPathsRef.current.delete(file);
+          }
+        }
+        throw error;
+      }
+    })();
+
+    draftSavePromiseRef.current = savePromise;
+    try {
+      return await savePromise;
+    } finally {
+      if (draftSavePromiseRef.current === savePromise) draftSavePromiseRef.current = null;
+    }
+  }, [
+    availableDate,
+    formData,
+    hasDraftContent,
+    images,
+    locationCoordinates,
+    savedVideoPaths,
+    toast,
+    user,
+    videos,
+  ]);
+
+  useEffect(() => {
+    if (!isOpen || draftId) return;
+    draftIdRef.current = null;
+    persistedVideoPathsRef.current = [];
+    uploadedDraftVideoPathsRef.current.clear();
+    setFormData({ ...INITIAL_FORM_DATA });
+    setImages([]);
+    setVideos([]);
+    setSavedVideoPaths([]);
+    setAvailableDate(undefined);
+    setLocationCoordinates(null);
+    setDraftSaveState('idle');
+  }, [draftId, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !draftId || !user) return;
+    let cancelled = false;
+    draftIdRef.current = draftId;
+    setIsRestoringDraft(true);
+    setDraftSaveState('idle');
+
+    const restoreDraft = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('property_drafts')
+          .select('*')
+          .eq('id', draftId)
+          .eq('user_id', user.id)
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error('This saved draft could not be found.');
+        if (cancelled) return;
+
+        setFormData(restoreFormData(data.form_data));
+        setImages(data.images);
+        setSavedVideoPaths(data.video_paths);
+        persistedVideoPathsRef.current = data.video_paths;
+        uploadedDraftVideoPathsRef.current.clear();
+        setAvailableDate(data.available_date ? new Date(`${data.available_date}T00:00:00`) : undefined);
+        setLocationCoordinates(
+          data.latitude !== null && data.longitude !== null
+            ? { lat: data.latitude, lng: data.longitude }
+            : null
+        );
+      } catch (error) {
+        if (cancelled) return;
+        console.error('Could not restore property draft:', error);
+        draftIdRef.current = null;
+        toast({
+          title: 'Could not open saved draft',
+          description: error instanceof Error ? error.message : 'Please reload My Ads and try again.',
+          variant: 'destructive',
+        });
+      } finally {
+        if (!cancelled) setIsRestoringDraft(false);
+      }
+    };
+
+    void restoreDraft();
+    return () => {
+      cancelled = true;
+    };
+  }, [draftId, isOpen, toast, user]);
+
+  useEffect(() => {
+    if (
+      !isOpen ||
+      !user ||
+      isRestoringDraft ||
+      isSubmitting ||
+      isProcessingImages ||
+      isProcessingVideos ||
+      !hasDraftContent
+    ) return;
+
+    const timeout = setTimeout(() => {
+      setDraftSaveState('saving');
+      void saveDraftNow().catch((error: unknown) => {
+        console.error('Could not save property draft:', error);
+        setDraftSaveState('error');
+        toast({
+          title: 'Draft could not be saved',
+          description: error instanceof Error ? error.message : 'Check your connection and try again.',
+          variant: 'destructive',
+        });
+      });
+    }, 700);
+    return () => clearTimeout(timeout);
+  }, [
+    hasDraftContent,
+    images,
+    isOpen,
+    isProcessingImages,
+    isProcessingVideos,
+    isRestoringDraft,
+    isSubmitting,
+    locationCoordinates,
+    saveDraftNow,
+    toast,
+    user,
+    availableDate,
+    formData,
+    savedVideoPaths,
+    videos,
+  ]);
 
   const [isGettingLocation, setIsGettingLocation] = useState(false);
 
   const handleUseLocation = () => {
-    if (navigator.geolocation) {
-      setIsGettingLocation(true);
-      navigator.geolocation.getCurrentPosition(
-        async (position) => {
-          try {
-            const { latitude, longitude } = position.coords;
-            setLocationCoordinates({ lat: latitude, lng: longitude });
-            
-            // Reverse geocode using OpenStreetMap Nominatim
-            const response = await fetch(
-              `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressdetails=1`
-            );
-            const data = await response.json();
-            
-            if (data && data.address) {
-              const address = data.address;
-              const city = address.city || address.town || address.village || address.state_district || '';
-              const area = address.suburb || address.neighbourhood || address.road || '';
-              const fullAddress = data.display_name || '';
-              
-              // Find matching city from indianCities
-              const matchedCity = indianCities.find(
-                c => c.toLowerCase() === city.toLowerCase() ||
-                     fullAddress.toLowerCase().includes(c.toLowerCase())
-              ) || normalizeCity(city);
-              
-              setFormData(prev => ({
-                ...prev,
-                city: matchedCity,
-                area: area,
-                address: fullAddress.split(',').slice(0, 3).join(', ')
-              }));
-              
-              toast({
-                title: 'Location detected',
-                description: `${area ? area + ', ' : ''}${matchedCity || city}`,
-                duration: 2500,
-              });
-            }
-          } catch (error) {
-            console.error('Geocoding error:', error);
-            toast({
-              title: 'Could not get address',
-              description: 'Location detected but address lookup failed',
-              variant: 'destructive',
-            });
-          } finally {
-            setIsGettingLocation(false);
-          }
-        },
-        () => {
-          setIsGettingLocation(false);
+    if (!navigator.geolocation) {
+      toast({
+        title: 'Location unavailable',
+        description: 'This browser does not support location access.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setIsGettingLocation(true);
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        try {
+          const { latitude, longitude } = position.coords;
+          setLocationCoordinates({ lat: latitude, lng: longitude });
+          const location = await reverseGeocodeLocation(latitude, longitude);
+          const fullAddress = location.fullAddress;
+          const matchedCity = indianCities.find((city) =>
+            city.toLowerCase() === location.city.toLowerCase() ||
+            fullAddress.toLowerCase().includes(city.toLowerCase())
+          ) || normalizeCity(location.city);
+          const area = location.area || matchedCity || location.city;
+
+          setFormData(previous => ({
+            ...previous,
+            city: matchedCity || previous.city,
+            area: area || previous.area,
+            address: fullAddress || previous.address,
+          }));
+          clearFieldError('city');
+          clearFieldError('area');
+
           toast({
-            title: 'Location access denied',
-            description: 'Please enable location access',
+            title: 'Location detected',
+            description: `${area ? `${area}, ` : ''}${matchedCity || location.city}`,
+            duration: 2500,
+          });
+        } catch (error: unknown) {
+          console.error('Geocoding error:', error);
+          toast({
+            title: 'Could not get nearby address',
+            description: error instanceof Error ? error.message : 'Enter the locality manually.',
             variant: 'destructive',
           });
+        } finally {
+          setIsGettingLocation(false);
         }
-      );
-    }
+      },
+      (error) => {
+        setIsGettingLocation(false);
+        toast({
+          title: 'Could not access location',
+          description: error.code === error.PERMISSION_DENIED
+            ? 'Allow location access in your browser settings, then try again.'
+            : 'Check your device location settings and try again.',
+          variant: 'destructive',
+        });
+      },
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 }
+    );
   };
 
   const geocodePropertyLocation = async () => {
@@ -445,6 +851,15 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
       return;
     }
 
+    if (isProcessingImages) {
+      toast({
+        title: 'Images are still processing',
+        description: 'Wait for image processing to finish before posting.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     const errors: FieldErrors = {};
     if (!formData.title.trim()) errors.title = 'Enter a property title.';
     if (!formData.propertyType) errors.propertyType = 'Select a property type.';
@@ -459,11 +874,16 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
     } else if (!/^[1-9]\d{9}$/.test(formData.contactNumber)) {
       errors.contactNumber = 'Enter 10 digits after +91. The number cannot start with 0.';
     }
+    if (images.length === 0) errors.images = 'Add at least one property image.';
 
     setFieldErrors(errors);
     const firstInvalidField = REQUIRED_FIELDS.find((field) => errors[field]);
     if (firstInvalidField) {
-      document.getElementById(firstInvalidField)?.focus();
+      if (firstInvalidField === 'images') {
+        document.getElementById('property-images')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        document.getElementById(firstInvalidField)?.focus();
+      }
       return;
     }
     if (errors.roommateLookingFor) {
@@ -482,8 +902,10 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
 
     setIsSubmitting(true);
 
-    const uploadedVideoPaths: string[] = [];
     try {
+      const savedDraft = await saveDraftNow();
+      if (!savedDraft) throw new Error('Could not save your ad details before posting.');
+
       // Enforce free posting limit (2 free posts; Pro = unlimited)
       if (!PREMIUM_COMING_SOON && !hasPremium) {
         const { count, error: countError } = await supabase
@@ -501,30 +923,9 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
       }
 
       const propertyCoordinates = locationCoordinates || await geocodePropertyLocation();
-      const videoUrls: string[] = [];
-
-      for (const video of videos) {
-        const extension = video.type.includes('webm')
-          ? 'webm'
-          : video.type === 'video/quicktime'
-            ? 'mov'
-            : 'mp4';
-        const path = `${user.id}/${crypto.randomUUID()}.${extension}`;
-        const { data: uploadData, error: uploadError } = await supabase.storage
-          .from('property-videos')
-          .upload(path, video, {
-            cacheControl: '3600',
-            contentType: video.type,
-            upsert: false,
-          });
-
-        if (uploadError) throw new Error(`Video upload failed: ${uploadError.message}`);
-
-        uploadedVideoPaths.push(uploadData.path);
-        videoUrls.push(
-          supabase.storage.from('property-videos').getPublicUrl(uploadData.path).data.publicUrl
-        );
-      }
+      const videoUrls = savedDraft.videoPaths.map((path) =>
+        supabase.storage.from('property-videos').getPublicUrl(path).data.publicUrl
+      );
 
       // Insert property into Supabase
       const propertyPayload = {
@@ -580,25 +981,39 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
         coordinatesSaved = false;
       }
 
-      const { data, error } = insertResult;
+      const { error } = insertResult;
       if (error) {
         console.error('Error inserting property:', error);
-        if (uploadedVideoPaths.length > 0) {
-          const { error: cleanupError } = await supabase.storage
-            .from('property-videos')
-            .remove(uploadedVideoPaths);
-          if (cleanupError) console.error('Could not clean up uploaded property videos:', cleanupError);
-        }
+        const propertiesTableMissing = error.code === 'PGRST205' &&
+          error.message.includes('public.properties');
         toast({
-          title: 'Failed to post property',
-          description: error.message,
+          title: propertiesTableMissing ? 'Supabase database setup required' : 'Failed to post property',
+          description: propertiesTableMissing
+            ? 'The configured Supabase project does not expose public.properties. Apply the database migrations to this project, then retry.'
+            : error.message,
           variant: 'destructive',
         });
         setIsSubmitting(false);
         return;
       }
 
-      uploadedVideoPaths.length = 0;
+      const { error: draftDeleteError } = await supabase
+        .from('property_drafts')
+        .delete()
+        .eq('id', savedDraft.id)
+        .eq('user_id', user.id);
+      if (draftDeleteError) {
+        console.error('Property posted, but its saved draft could not be deleted:', draftDeleteError);
+        toast({
+          title: 'Property posted, draft cleanup failed',
+          description: draftDeleteError.message,
+          variant: 'destructive',
+        });
+      } else {
+        draftIdRef.current = null;
+        persistedVideoPathsRef.current = [];
+      }
+
       const isRoommatePost = formData.propertyType === 'roommate';
       toast({
         title: 'Property posted successfully!',
@@ -625,41 +1040,15 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
       if (isRoommatePost) navigate('/need-roommate');
 
       // Reset form
-      setFormData({
-        title: '',
-        propertyType: '',
-        furnishing: '',
-        tenantType: '',
-        rent: '',
-        securityDeposit: '',
-        dailyRent: '',
-        city: '',
-        area: '',
-        address: '',
-        bedrooms: '',
-        bathrooms: '',
-        sqft: '',
-        description: '',
-        contactNumber: '',
-        sharingType: '',
-        mealIncluded: '',
-        roomType: '',
-        starRating: '',
-        plotArea: '',
-        facing: '',
-        isFeatured: false,
-      });
+      setFormData({ ...INITIAL_FORM_DATA });
       setImages([]);
       setVideos([]);
+      setSavedVideoPaths([]);
       setAvailableDate(undefined);
+      setLocationCoordinates(null);
+      setDraftSaveState('idle');
     } catch (err) {
       console.error('Error posting property:', err);
-      if (uploadedVideoPaths.length > 0) {
-        const { error: cleanupError } = await supabase.storage
-          .from('property-videos')
-          .remove(uploadedVideoPaths);
-        if (cleanupError) console.error('Could not clean up uploaded property videos:', cleanupError);
-      }
       toast({
         title: 'Could not post property',
         description: err instanceof Error ? err.message : 'An unexpected error occurred.',
@@ -673,6 +1062,23 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
   const handleSignUp = () => {
     onClose();
     navigate('/auth');
+  };
+
+  const handleDialogOpenChange = (open: boolean) => {
+    if (open) return;
+    if (hasDraftContent && user) {
+      setDraftSaveState('saving');
+      void saveDraftNow().catch((error: unknown) => {
+        console.error('Could not save property draft while closing:', error);
+        setDraftSaveState('error');
+        toast({
+          title: 'Draft could not be saved',
+          description: error instanceof Error ? error.message : 'Check your connection and try again.',
+          variant: 'destructive',
+        });
+      });
+    }
+    onClose();
   };
 
   // Show auth prompt if user is not logged in
@@ -719,7 +1125,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
+    <Dialog open={isOpen} onOpenChange={handleDialogOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-2xl font-bold text-foreground">
@@ -728,9 +1134,21 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
           <DialogDescription className="text-muted-foreground text-sm mt-1">
             Fill in the details below to list your property on Homingo
           </DialogDescription>
+          <p role="status" className="text-xs text-muted-foreground">
+            {isRestoringDraft
+              ? 'Loading your saved draft...'
+              : draftSaveState === 'saving'
+                ? 'Saving draft...'
+                : draftSaveState === 'saved'
+                  ? 'Draft saved automatically'
+                  : draftSaveState === 'error'
+                    ? 'Draft could not be saved. Check your connection.'
+                    : null}
+          </p>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-6 mt-4">
+        <form onSubmit={handleSubmit} className="mt-4">
+          <fieldset disabled={isRestoringDraft || isSubmitting} className="min-w-0 border-0 p-0 space-y-6">
           {/* Property Title */}
           <div className="space-y-2">
             <Label htmlFor="title" className="text-sm font-medium">
@@ -1061,11 +1479,19 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
           </div>
 
           {/* Property Images with AI */}
-          <div className="space-y-3">
+          <div
+            id="property-images"
+            className={cn(
+              'space-y-3 rounded-xl',
+              fieldErrors.images && 'rounded-lg ring-2 ring-destructive ring-offset-2 ring-offset-background'
+            )}
+            aria-describedby={fieldErrors.images ? 'images-error' : undefined}
+          >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Label htmlFor="city" className="text-sm font-medium">
+                <Label htmlFor="property-image-upload" className="text-sm font-medium">
                   Property Images (Max 5)
+                  <span className="ml-1 text-destructive" aria-hidden="true">*</span>
                 </Label>
                 <span className="flex items-center gap-1 text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full">
                   <Sparkles className="w-3 h-3" />
@@ -1100,9 +1526,13 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
                   onChange={handleImageUpload}
                   className="hidden"
                   disabled={isProcessingImages}
+                  aria-required="true"
+                  aria-invalid={Boolean(fieldErrors.images)}
                 />
               </div>
             )}
+
+            <FieldError id="images-error" message={fieldErrors.images} />
 
             {(images.length > 0 || isProcessingImages) && (
               <div className="flex flex-wrap gap-3">
@@ -1136,6 +1566,8 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
                       onChange={handleImageUpload}
                       className="hidden"
                       disabled={isProcessingImages}
+                      aria-required="true"
+                      aria-invalid={Boolean(fieldErrors.images)}
                     />
                   </label>
                 )}
@@ -1383,10 +1815,26 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
               <Label className="text-sm font-medium">
                 Property Videos (Max 2)
               </Label>
-              <span className="text-xs text-muted-foreground">{videos.length}/2</span>
+              <span className="text-xs text-muted-foreground">{selectedVideoCount}/2</span>
             </div>
 
             <div className="flex flex-wrap gap-3">
+              {visibleSavedVideoPaths.map((path, index) => (
+                <div key={path} className="relative w-24 h-20 rounded-lg bg-muted flex items-center justify-center group">
+                  <Video className="w-6 h-6 text-muted-foreground" />
+                  <span className="absolute bottom-1 text-[10px] text-muted-foreground">
+                    Saved video {index + 1}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeVideo(index)}
+                    aria-label={`Remove saved video ${index + 1}`}
+                    className="absolute inset-0 bg-foreground/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity rounded-lg"
+                  >
+                    <Trash2 className="w-5 h-5 text-background" />
+                  </button>
+                </div>
+              ))}
               {videos.map((video, index) => (
                 <div key={index} className="relative w-24 h-20 rounded-lg bg-muted flex items-center justify-center group">
                   <Video className="w-6 h-6 text-muted-foreground" />
@@ -1395,7 +1843,8 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
                   </span>
                   <button
                     type="button"
-                    onClick={() => removeVideo(index)}
+                    onClick={() => removeVideo(visibleSavedVideoPaths.length + index)}
+                    aria-label={`Remove ${video.name}`}
                     className="absolute inset-0 bg-foreground/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity rounded-lg"
                   >
                     <Trash2 className="w-5 h-5 text-background" />
@@ -1410,7 +1859,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
                 </div>
               )}
 
-              {videos.length < 2 && !isProcessingVideos && (
+              {selectedVideoCount < 2 && !isProcessingVideos && (
                 <label className="w-24 h-20 rounded-lg border-2 border-dashed border-border hover:border-primary flex flex-col items-center justify-center cursor-pointer transition-colors">
                   <Video className="w-5 h-5 text-muted-foreground" />
                   <span className="text-xs text-muted-foreground mt-1">Add Video</span>
@@ -1458,10 +1907,11 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded }: PostPropertyForm
           <Button
             type="submit"
             className="w-full rounded-lg h-12 text-base font-semibold"
-            disabled={isSubmitting || isProcessingVideos}
+            disabled={isSubmitting || isProcessingVideos || isRestoringDraft}
           >
             {isSubmitting ? 'Posting...' : isProcessingVideos ? 'Compressing video...' : 'Post Property'}
           </Button>
+          </fieldset>
         </form>
       </DialogContent>
       <AlertDialog open={showFreeLimitPrompt} onOpenChange={setShowFreeLimitPrompt}>

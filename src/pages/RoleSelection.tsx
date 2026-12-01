@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Briefcase, Building2, Phone } from 'lucide-react';
+import { Users, Building2, Phone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -10,7 +10,13 @@ import { supabase } from '@/integrations/supabase/client';
 import homingoLogo from '@/assets/homingo-logo.png';
 import { isAdminEmail } from '@/lib/admin';
 
-type RoleChoice = 'tenant' | 'broker' | 'agent';
+type RoleChoice = 'tenant' | 'broker';
+
+const getErrorMessage = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'message' in error &&
+  typeof error.message === 'string'
+    ? error.message
+    : 'Please try again.';
 
 const RoleSelection = () => {
   const navigate = useNavigate();
@@ -21,6 +27,7 @@ const RoleSelection = () => {
     : false;
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [location, setLocation] = useState('');
   const [password, setPassword] = useState('');
   const [selectedRole, setSelectedRole] = useState<RoleChoice>('tenant');
   const [isSaving, setIsSaving] = useState(false);
@@ -38,8 +45,12 @@ const RoleSelection = () => {
     }
 
     // Prefill from Google metadata
-    const meta: any = user.user_metadata || {};
-    const metaName = meta.full_name || meta.name || [meta.given_name, meta.family_name].filter(Boolean).join(' ') || '';
+    const meta = user.user_metadata || {};
+    const fullName = typeof meta.full_name === 'string' ? meta.full_name : '';
+    const name = typeof meta.name === 'string' ? meta.name : '';
+    const givenName = typeof meta.given_name === 'string' ? meta.given_name : '';
+    const familyName = typeof meta.family_name === 'string' ? meta.family_name : '';
+    const metaName = fullName || name || [givenName, familyName].filter(Boolean).join(' ');
     if (metaName) setFullName(prev => prev || metaName);
     const metaPhone = (meta.phone || user.phone || '').replace(/\D/g, '').slice(-10);
     if (metaPhone) setPhone(prev => prev || metaPhone);
@@ -47,12 +58,12 @@ const RoleSelection = () => {
     // Skip onboarding for returning users who already completed profile
     (async () => {
       const [{ data: profile }, { data: role }] = await Promise.all([
-        supabase.from('profiles').select('name, phone').eq('user_id', user.id).maybeSingle(),
+        supabase.from('profiles').select('name, phone, location').eq('user_id', user.id).maybeSingle(),
         supabase.from('user_roles').select('role').eq('user_id', user.id).maybeSingle(),
       ]);
       const accountAgeMs = Date.now() - new Date(user.created_at).getTime();
       const isBrandNew = accountAgeMs < 60_000;
-      if (!isBrandNew && profile?.name && profile?.phone && role) {
+      if (!isBrandNew && profile?.name && profile?.phone && profile?.location && role) {
         navigate('/', { replace: true });
         return;
       }
@@ -62,6 +73,9 @@ const RoleSelection = () => {
       }
       if (profile?.phone) {
         setPhone(prev => prev || profile.phone!.replace(/\D/g, '').slice(-10));
+      }
+      if (profile?.location) {
+        setLocation(prev => prev || profile.location || '');
       }
     })();
   }, [user, navigate]);
@@ -77,6 +91,10 @@ const RoleSelection = () => {
       toast({ title: 'Please enter a valid mobile number', variant: 'destructive' });
       return;
     }
+    if (!location.trim()) {
+      toast({ title: 'Please enter your location', variant: 'destructive' });
+      return;
+    }
     if (password.length < 6) {
       toast({ title: 'Password must have at least 6 characters', variant: 'destructive' });
       return;
@@ -87,10 +105,11 @@ const RoleSelection = () => {
       // Update profile with name and phone
       const name = fullName.trim();
       const normalizedPhone = `+91${phone.trim()}`;
+      const normalizedLocation = location.trim();
       const { data: authData, error: authError } = await supabase.functions.invoke(
         'complete-google-profile',
         {
-          body: { phone: normalizedPhone, password, fullName: name },
+          body: { phone: normalizedPhone, password, fullName: name, location: normalizedLocation },
         },
       );
       if (authError) throw authError;
@@ -102,33 +121,29 @@ const RoleSelection = () => {
           user_id: user.id,
           name,
           phone: normalizedPhone,
+          location: normalizedLocation,
         }, { onConflict: 'user_id' });
       if (profileError) throw profileError;
 
       const dbRole = selectedRole;
+      const { data: existingRole, error: roleLookupError } = await supabase
+        .from('user_roles')
+        .select('id')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (roleLookupError) throw roleLookupError;
 
-      if (dbRole !== 'tenant') {
-        const { data: existingRole } = await supabase
-          .from('user_roles')
-          .select('id')
-          .eq('user_id', user.id)
-          .maybeSingle();
-
-        if (existingRole?.id) {
-          await supabase.from('user_roles').update({ role: dbRole as any }).eq('user_id', user.id);
-        } else {
-          await supabase.from('user_roles').insert({ user_id: user.id, role: dbRole as any });
-        }
-      } else {
-        await supabase.from('user_roles').update({ role: 'tenant' as any }).eq('user_id', user.id);
-      }
+      const roleResult = existingRole?.id
+        ? await supabase.from('user_roles').update({ role: dbRole }).eq('id', existingRole.id)
+        : await supabase.from('user_roles').insert({ user_id: user.id, role: dbRole });
+      if (roleResult.error) throw roleResult.error;
 
       sessionStorage.removeItem('onboarding_role_required');
       localStorage.removeItem('google_setup_required_user_id');
       toast({ title: 'Profile setup complete', description: 'Welcome to Homingo!' });
       navigate('/', { replace: true });
-    } catch (error: any) {
-      toast({ title: 'Failed to save', description: error?.message || 'Please try again.', variant: 'destructive' });
+    } catch (error: unknown) {
+      toast({ title: 'Failed to save', description: getErrorMessage(error), variant: 'destructive' });
     } finally {
       setIsSaving(false);
     }
@@ -137,7 +152,6 @@ const RoleSelection = () => {
   const roleCards = [
     { id: 'tenant' as RoleChoice, title: 'Tenant', description: 'Looking for a room, flat, or PG to rent.', icon: Users },
     { id: 'broker' as RoleChoice, title: 'Broker', description: 'I help clients buy, sell, or rent properties.', icon: Building2 },
-    { id: 'agent' as RoleChoice, title: 'Agent', description: 'I manage properties and client enquiries.', icon: Briefcase },
   ];
 
   return (
@@ -182,6 +196,19 @@ const RoleSelection = () => {
               maxLength={10}
             />
           </div>
+        </div>
+
+        {/* Location */}
+        <div className="mb-3">
+          <label className="text-sm font-medium text-foreground mb-1 block">Location / City *</label>
+          <Input
+            type="text"
+            placeholder="City, state"
+            autoComplete="address-level2"
+            value={location}
+            onChange={e => setLocation(e.target.value)}
+            className="h-10 rounded-xl"
+          />
         </div>
 
         <div className="mb-3">

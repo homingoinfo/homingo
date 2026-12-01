@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Plus, Edit2, Trash2, Eye, MoreVertical, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -39,6 +39,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
+import type { Database, Json } from '@/integrations/supabase/types';
 import { useToast } from '@/hooks/use-toast';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
@@ -61,6 +62,14 @@ interface PropertyAd {
   status: string | null;
   created_at: string;
 }
+
+type PropertyDraft = Database['public']['Tables']['property_drafts']['Row'];
+
+const getDraftText = (formData: Json, field: string) => {
+  if (typeof formData !== 'object' || formData === null || Array.isArray(formData)) return '';
+  const value = formData[field];
+  return typeof value === 'string' ? value : '';
+};
 
 type EditField =
   | 'title'
@@ -89,6 +98,7 @@ const MyAds = () => {
   const { toast } = useToast();
   
   const [myAds, setMyAds] = useState<PropertyAd[]>([]);
+  const [propertyDrafts, setPropertyDrafts] = useState<PropertyDraft[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingAd, setEditingAd] = useState<PropertyAd | null>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
@@ -96,6 +106,7 @@ const MyAds = () => {
   const [editFieldErrors, setEditFieldErrors] = useState<Partial<Record<EditField, string>>>({});
   const [deleteAdId, setDeleteAdId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
 
   const [editForm, setEditForm] = useState({
     title: '',
@@ -135,32 +146,84 @@ const MyAds = () => {
     { value: 'rented', label: 'Rented' },
   ];
 
-  useEffect(() => {
-    if (user) {
-      fetchMyAds();
-    }
-  }, [user]);
-
-  const fetchMyAds = async () => {
+  const fetchMyAds = useCallback(async () => {
     if (!user) return;
-    
-    setLoading(true);
-    const { data, error } = await supabase
-      .from('properties')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false });
 
-    if (error) {
+    setLoading(true);
+    const [propertiesResult, draftsResult] = await Promise.all([
+      supabase
+        .from('properties')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('property_drafts')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('updated_at', { ascending: false }),
+    ]);
+
+    if (propertiesResult.error) {
       toast({
         title: 'Error fetching ads',
-        description: error.message,
+        description: propertiesResult.error.message,
         variant: 'destructive',
       });
     } else {
-      setMyAds(data || []);
+      setMyAds(propertiesResult.data || []);
+    }
+
+    if (draftsResult.error) {
+      toast({
+        title: 'Could not load saved drafts',
+        description: draftsResult.error.message,
+        variant: 'destructive',
+      });
+    } else {
+      setPropertyDrafts(draftsResult.data || []);
     }
     setLoading(false);
+  }, [toast, user]);
+
+  useEffect(() => {
+    if (user) {
+      void fetchMyAds();
+    }
+  }, [fetchMyAds, user]);
+
+  const handleDeleteDraft = async (draft: PropertyDraft) => {
+    if (!user) return;
+    setDeletingDraftId(draft.id);
+    const { error } = await supabase
+      .from('property_drafts')
+      .delete()
+      .eq('id', draft.id)
+      .eq('user_id', user.id);
+    if (error) {
+      toast({
+        title: 'Could not delete draft',
+        description: error.message,
+        variant: 'destructive',
+      });
+      setDeletingDraftId(null);
+      return;
+    }
+
+    setPropertyDrafts((previous) => previous.filter((item) => item.id !== draft.id));
+    if (draft.video_paths.length > 0) {
+      const { error: storageError } = await supabase.storage
+        .from('property-videos')
+        .remove(draft.video_paths);
+      if (storageError) {
+        console.error('Draft deleted but its video files could not be removed:', storageError);
+        toast({
+          title: 'Draft deleted, but video cleanup failed',
+          description: storageError.message,
+          variant: 'destructive',
+        });
+      }
+    }
+    setDeletingDraftId(null);
   };
 
   const handleEditClick = (ad: PropertyAd) => {
@@ -344,7 +407,7 @@ const MyAds = () => {
           <div className="flex items-center justify-center py-16">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
           </div>
-        ) : myAds.length === 0 ? (
+        ) : myAds.length === 0 && propertyDrafts.length === 0 ? (
           <Card className="border-dashed">
             <CardContent className="flex flex-col items-center justify-center py-16">
               <div className="w-20 h-20 bg-muted rounded-full flex items-center justify-center mb-4">
@@ -361,7 +424,69 @@ const MyAds = () => {
             </CardContent>
           </Card>
         ) : (
-          <div className="grid gap-4">
+          <div className="space-y-8">
+            {propertyDrafts.length > 0 && (
+              <section className="space-y-4" aria-labelledby="saved-drafts-heading">
+                <h2 id="saved-drafts-heading" className="text-xl font-semibold text-foreground">
+                  Unfinished drafts
+                </h2>
+                <div className="grid gap-4">
+                  {propertyDrafts.map((draft) => {
+                    const title = getDraftText(draft.form_data, 'title') || 'Untitled property draft';
+                    const area = getDraftText(draft.form_data, 'area');
+                    const city = getDraftText(draft.form_data, 'city');
+                    const propertyType = getDraftText(draft.form_data, 'propertyType');
+                    const rent = getDraftText(draft.form_data, 'rent');
+                    return (
+                      <Card key={draft.id} className="overflow-hidden">
+                        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0 flex-1">
+                            <div className="mb-1 flex items-center gap-2">
+                              <h3 className="truncate font-semibold text-foreground text-lg">{title}</h3>
+                              <Badge variant="secondary">Draft</Badge>
+                            </div>
+                            <p className="text-sm text-muted-foreground">
+                              {[area, city].filter(Boolean).join(', ') || 'Location not set'}
+                            </p>
+                            <p className="mt-2 text-sm text-muted-foreground">
+                              {[propertyType.toUpperCase(), rent ? `₹${formatPrice(Number(rent))}/mo` : 'Rent not set']
+                                .filter(Boolean)
+                                .join(' • ')}
+                            </p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Last saved {new Date(draft.updated_at).toLocaleString('en-IN')}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <Button onClick={() => navigate(`/?draft=${encodeURIComponent(draft.id)}`)}>
+                              Continue
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="icon"
+                              aria-label="Delete draft"
+                              disabled={deletingDraftId === draft.id}
+                              onClick={() => void handleDeleteDraft(draft)}
+                            >
+                              {deletingDraftId === draft.id
+                                ? <Loader2 className="h-4 w-4 animate-spin" />
+                                : <Trash2 className="h-4 w-4" />}
+                            </Button>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {myAds.length > 0 && (
+              <section className="space-y-4" aria-labelledby="posted-ads-heading">
+                <h2 id="posted-ads-heading" className="text-xl font-semibold text-foreground">
+                  Posted ads
+                </h2>
+                <div className="grid gap-4">
             {myAds.map((ad) => (
               <Card key={ad.id} className="overflow-hidden">
                 <CardContent className="p-4">
@@ -409,6 +534,9 @@ const MyAds = () => {
                 </CardContent>
               </Card>
             ))}
+                </div>
+              </section>
+            )}
           </div>
         )}
       </main>

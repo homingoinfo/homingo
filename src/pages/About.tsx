@@ -14,7 +14,7 @@ const reasons = [
 ];
 
 const About = () => (
-  <div className="min-h-screen bg-background pb-16 md:pb-0">
+  <div className="min-h-screen bg-background pb-16 lg:pb-0">
     <Header activeTab="about" marketingNav />
 
     <main>

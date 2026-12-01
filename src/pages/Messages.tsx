@@ -10,6 +10,7 @@ import {
   Paperclip,
   Pencil,
   Reply,
+  RefreshCw,
   Search,
   Send,
   Smile,
@@ -159,6 +160,12 @@ const isHiddenConversationsSchemaMissing = (error: { code?: string; message?: st
     );
 };
 
+const getErrorMessage = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'message' in error &&
+  typeof error.message === 'string'
+    ? error.message
+    : 'Please try again.';
+
 const Messages = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -193,6 +200,8 @@ const Messages = () => {
   const [partnerOnline, setPartnerOnline] = useState(false);
   const [partnerTyping, setPartnerTyping] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [conversationLoadError, setConversationLoadError] = useState<string | null>(null);
+  const [conversationReloadToken, setConversationReloadToken] = useState(0);
   const [isMessagesLoading, setIsMessagesLoading] = useState(false);
   const [messagesError, setMessagesError] = useState<string | null>(null);
   const [messagesReloadToken, setMessagesReloadToken] = useState(0);
@@ -386,6 +395,7 @@ const Messages = () => {
 
     const fetchConversations = async () => {
       setIsLoading(true);
+      setConversationLoadError(null);
       try {
         const { data, error } = await supabase
           .from('messages')
@@ -508,9 +518,12 @@ const Messages = () => {
         setConversations(Array.from(convMap.values()));
       } catch (error) {
         console.error('Error fetching conversations:', error);
+        const message = getErrorMessage(error);
+        setConversations([]);
+        setConversationLoadError(message);
         toast({
           title: 'Could not load conversations',
-          description: error instanceof Error ? error.message : 'Please try again.',
+          description: message,
           variant: 'destructive',
         });
       } finally {
@@ -519,7 +532,7 @@ const Messages = () => {
     };
 
     fetchConversations();
-  }, [user, toast]);
+  }, [user, toast, conversationReloadToken]);
 
   // Fetch messages for selected conversation
   useEffect(() => {
@@ -1192,7 +1205,7 @@ const Messages = () => {
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-background pb-16 md:pb-0">
+      <div className="min-h-screen bg-background pb-16 lg:pb-0">
         <Header activeTab="messaging" onTabChange={handleTabChange} />
         <main className="container mx-auto px-4 py-12">
           <div className="flex flex-col items-center justify-center text-center">
@@ -1209,7 +1222,7 @@ const Messages = () => {
   }
 
   return (
-    <div className="min-h-screen bg-background pb-16 md:pb-0">
+    <div className="min-h-screen bg-background pb-16 lg:pb-0">
       <Header activeTab="messaging" onTabChange={handleTabChange} />
       <main className="container mx-auto max-w-7xl px-4 py-6">
         {/* Premium gate banner for free users */}
@@ -1338,6 +1351,18 @@ const Messages = () => {
                       </div>
                     </div>
                   ))}
+                </div>
+              ) : conversationLoadError ? (
+                <div role="alert" className="flex flex-col items-center gap-3 px-5 py-12 text-center">
+                  <p className="text-sm text-destructive">{conversationLoadError}</p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setConversationReloadToken(token => token + 1)}
+                  >
+                    <RefreshCw className="mr-2 h-4 w-4" />
+                    Try again
+                  </Button>
                 </div>
               ) : conversations.length === 0 ? (
                 <div className="flex flex-col items-center px-5 py-12 text-center">

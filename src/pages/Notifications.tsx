@@ -8,6 +8,7 @@ import {
   Loader2,
   MessageSquare,
   Reply,
+  RefreshCw,
   Send,
   Shield,
   Trash2,
@@ -107,6 +108,8 @@ const Notifications = () => {
   const [statusFilter, setStatusFilter] = useState<NotificationStatusFilter>('all');
   const [pendingBulkAction, setPendingBulkAction] = useState<'selected' | 'all' | null>(null);
   const [loading, setLoading] = useState(true);
+  const [notificationsLoadError, setNotificationsLoadError] = useState<string | null>(null);
+  const [notificationsReloadToken, setNotificationsReloadToken] = useState(0);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
@@ -153,6 +156,7 @@ const Notifications = () => {
       return;
     }
     setLoading(true);
+    setNotificationsLoadError(null);
     try {
       const { data, error } = await supabase
         .from('user_notifications')
@@ -181,9 +185,16 @@ const Notifications = () => {
       }
     } catch (error) {
       console.error('Failed to load notifications:', error);
+      const message = error instanceof Error
+        ? error.message
+        : typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
+          ? error.message
+          : 'Please try again.';
+      setNotifications([]);
+      setNotificationsLoadError(message);
       toast({
         title: 'Could not load notifications',
-        description: error instanceof Error ? error.message : 'Please try again.',
+        description: message,
         variant: 'destructive',
       });
     } finally {
@@ -193,7 +204,7 @@ const Notifications = () => {
 
   useEffect(() => {
     void fetchNotifications();
-  }, [fetchNotifications]);
+  }, [fetchNotifications, notificationsReloadToken]);
 
   useEffect(() => {
     if (!user) return;
@@ -480,7 +491,7 @@ const Notifications = () => {
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-background pb-16 md:pb-0">
+      <div className="min-h-screen bg-background pb-16 lg:pb-0">
         <Header activeTab="notifications" onTabChange={handleTabChange} />
         <main className="container mx-auto px-4 py-12">
           <div className="flex flex-col items-center justify-center text-center">
@@ -497,7 +508,7 @@ const Notifications = () => {
   }
 
   return (
-    <div className="min-h-screen bg-background pb-16 md:pb-0">
+    <div className="min-h-screen bg-background pb-16 lg:pb-0">
       <Header activeTab="notifications" onTabChange={handleTabChange} />
       <main className="container mx-auto max-w-4xl px-4 py-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -597,6 +608,18 @@ const Notifications = () => {
         {loading ? (
           <div className="flex items-center justify-center py-16">
             <Loader2 className="w-8 h-8 animate-spin text-primary" />
+          </div>
+        ) : notificationsLoadError ? (
+          <div role="alert" className="flex flex-col items-center gap-3 border border-border bg-card px-6 py-14 text-center">
+            <p className="text-sm text-destructive">{notificationsLoadError}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setNotificationsReloadToken(token => token + 1)}
+            >
+              <RefreshCw className="mr-2 h-4 w-4" />
+              Try again
+            </Button>
           </div>
         ) : visibleNotifications.length === 0 ? (
           <div className="border border-border bg-card px-6 py-14 text-center">

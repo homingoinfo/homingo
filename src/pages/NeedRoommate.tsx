@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, MapPin, IndianRupee, Calendar, ArrowUpRight, Loader2, RefreshCw } from 'lucide-react';
+import { Users, MapPin, IndianRupee, Calendar, ArrowUpRight, Loader2 } from 'lucide-react';
 import Header from '@/components/Header';
 import MobileNav from '@/components/MobileNav';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import LocationAutocompleteInput from '@/components/LocationAutocompleteInput';
 import {
   Select,
   SelectContent,
@@ -83,12 +83,24 @@ const NeedRoommate = () => {
       if (error) throw error;
 
       const ownerIds = [...new Set((data || []).map((property) => property.user_id))];
-      const { data: profileSummaries, error: profileError } = ownerIds.length
-        ? await supabase.rpc('get_roommate_public_profile_summaries', { _user_ids: ownerIds })
-        : { data: [], error: null };
-      if (profileError) throw profileError;
+      let profileSummaries: Array<{
+        user_id: string;
+        name: string | null;
+        avatar_url: string | null;
+      }> = [];
+      if (ownerIds.length) {
+        const { data: summaries, error: profileError } = await supabase.rpc(
+          'get_roommate_public_profile_summaries',
+          { _user_ids: ownerIds },
+        );
+        if (profileError) {
+          console.warn('Could not load roommate profile summaries:', profileError.message);
+        } else {
+          profileSummaries = summaries || [];
+        }
+      }
 
-      const profileById = new Map((profileSummaries || []).map((profile) => [profile.user_id, profile]));
+      const profileById = new Map(profileSummaries.map((profile) => [profile.user_id, profile]));
       setRoommateListings((data || []).map((property) => {
         const lookingFor = property.sharing_type?.toLowerCase() || 'any';
         const bhkMatch = property.title.match(/(\d+)\s*bhk/i);
@@ -167,7 +179,7 @@ const NeedRoommate = () => {
   });
 
   return (
-    <div className="min-h-screen bg-background pb-16 md:pb-0">
+    <div className="min-h-screen bg-background pb-16 lg:pb-0">
       <Header activeTab={activeTab} onTabChange={handleTabChange} />
 
       <main className="container mx-auto px-4 py-6">
@@ -188,10 +200,10 @@ const NeedRoommate = () => {
         <div className="flex flex-wrap gap-3 mb-6">
           <div className="relative flex-1 min-w-[200px] max-w-[300px]">
             <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
+            <LocationAutocompleteInput
               placeholder="Search by location..."
               value={searchLocation}
-              onChange={(e) => setSearchLocation(e.target.value)}
+              onChange={setSearchLocation}
               className="pl-10 rounded-lg"
             />
           </div>
@@ -218,10 +230,6 @@ const NeedRoommate = () => {
         ) : loadError ? (
           <div className="py-16 text-center">
             <p className="text-sm text-destructive">{loadError}</p>
-            <Button className="mt-4" variant="outline" onClick={() => void fetchRoommateListings()}>
-              <RefreshCw className="mr-2 h-4 w-4" />
-              Try again
-            </Button>
           </div>
         ) : filteredListings.length === 0 ? (
           <div className="text-center py-16">

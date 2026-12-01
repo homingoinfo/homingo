@@ -35,16 +35,19 @@ Deno.serve(async (req) => {
       });
     }
 
-    const { phone, password, fullName } = await req.json();
+    const { phone, password, fullName, location } = await req.json();
     if (
       typeof phone !== "string" ||
       !/^\+91[6-9]\d{9}$/.test(phone) ||
       typeof password !== "string" ||
       password.length < 6 ||
       typeof fullName !== "string" ||
-      !fullName.trim()
+      !fullName.trim() ||
+      typeof location !== "string" ||
+      !location.trim() ||
+      location.trim().length > 120
     ) {
-      return new Response(JSON.stringify({ error: "Enter a valid mobile number and password." }), {
+      return new Response(JSON.stringify({ error: "Enter your name, mobile number, and location." }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -76,10 +79,8 @@ Deno.serve(async (req) => {
     }
 
     const { error: updateError } = await admin.auth.admin.updateUserById(user.id, {
-      phone,
-      phone_confirm: true,
       password,
-      user_metadata: { ...user.user_metadata, full_name: fullName, phone },
+      user_metadata: { ...user.user_metadata, full_name: fullName, phone, location: location.trim() },
     });
     if (updateError) {
       return new Response(JSON.stringify({ error: updateError.message }), {
@@ -89,7 +90,7 @@ Deno.serve(async (req) => {
     }
 
     const { error: profileError } = await admin.from("profiles").upsert(
-      { user_id: user.id, name: fullName.trim(), phone },
+      { user_id: user.id, name: fullName.trim(), phone, location: location.trim() },
       { onConflict: "user_id" },
     );
     if (profileError) {

@@ -68,6 +68,12 @@ const Privacy = () => {
               hold certain information. You can instruct your browser to refuse all cookies or to 
               indicate when a cookie is being sent.
             </p>
+            <p className="text-muted-foreground leading-relaxed">
+              We use Google Tag Manager to manage website tags. Depending on the tags configured,
+              Google Analytics may collect usage information such as pages viewed, browser and device
+              details, and interactions with the site. Google processes data collected by its services
+              under its own privacy policy.
+            </p>
           </section>
 
           <section className="space-y-4">

@@ -9,7 +9,6 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSavedProperties } from '@/contexts/SavedPropertiesContext';
 import { Button } from '@/components/ui/button';
-import { properties as staticProperties } from '@/data/properties';
 import { supabase } from '@/integrations/supabase/client';
 import { Property } from '@/types/property';
 
@@ -40,8 +39,7 @@ const Saved = () => {
 
   useEffect(() => {
     let active = true;
-    const staticIds = new Set(staticProperties.map((property) => property.id));
-    const databaseIds = [...savedIds].filter((propertyId) => !staticIds.has(propertyId));
+    const databaseIds = [...savedIds];
 
     if (!databaseIds.length) {
       setDatabaseProperties([]);
@@ -76,7 +74,7 @@ const Saved = () => {
             bedrooms: property.bedrooms || 0,
             bathrooms: property.bathrooms || 0,
             sqft: property.sqft || 0,
-            image: property.images?.[0] || 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=600&h=400&fit=crop',
+            image: property.images?.[0] || '',
             tenantType: (property.tenant_type || undefined) as Property['tenantType'],
             userId: property.user_id,
             postedDate: property.created_at,
@@ -102,7 +100,7 @@ const Saved = () => {
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-background pb-16 md:pb-0">
+      <div className="min-h-screen bg-background pb-16 lg:pb-0">
         <Header activeTab="saved" onTabChange={handleTabChange} />
         <main className="container mx-auto px-4 py-12">
           <div className="flex flex-col items-center justify-center text-center">
@@ -118,15 +116,12 @@ const Saved = () => {
     );
   }
 
-  const savedListings = [
-    ...staticProperties.filter((property) => savedIds.has(property.id)),
-    ...databaseProperties.filter((property) => savedIds.has(property.id)),
-  ];
+  const savedListings = databaseProperties.filter((property) => savedIds.has(property.id));
   const loading = isLoading || isLoadingListings;
   const error = loadError || listingError;
 
   return (
-    <div className="min-h-screen bg-background pb-16 md:pb-0">
+    <div className="min-h-screen bg-background pb-16 lg:pb-0">
       <Header activeTab="saved" onTabChange={handleTabChange} />
       <main className="container mx-auto px-4 py-8">
         <div className="mb-7">

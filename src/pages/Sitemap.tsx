@@ -39,7 +39,7 @@ const sitemapSections = [
 ];
 
 const Sitemap = () => (
-  <div className="min-h-screen bg-background pb-16 md:pb-0">
+  <div className="min-h-screen bg-background pb-16 lg:pb-0">
     <Header marketingNav />
     <main className="container mx-auto max-w-6xl px-4 py-10 sm:py-14">
       <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Navigate Homingo</p>

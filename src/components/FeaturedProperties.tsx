@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import PropertyCard from './PropertyCard';
 import { Property } from '@/types/property';
 import Pagination from './Pagination';
@@ -9,6 +9,7 @@ import { Megaphone, ExternalLink } from 'lucide-react';
 
 interface FeaturedPropertiesProps {
   properties: Property[];
+  onFeaturedPropertyIdsChange?: (ids: string[]) => void;
 }
 
 type Promotion = {
@@ -56,7 +57,7 @@ const PromotionCard = ({ promo }: { promo: Promotion }) => (
   </div>
 );
 
-const FeaturedProperties = ({ properties }: FeaturedPropertiesProps) => {
+const FeaturedProperties = ({ properties, onFeaturedPropertyIdsChange }: FeaturedPropertiesProps) => {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 12;
   const { isUserBoosted } = useBoostedUsers();
@@ -64,6 +65,10 @@ const FeaturedProperties = ({ properties }: FeaturedPropertiesProps) => {
   const [featuredOrder, setFeaturedOrder] = useState<Map<string, number>>(new Map());
   const [premiumUserIds, setPremiumUserIds] = useState<Set<string>>(new Set());
   const [promotions, setPromotions] = useState<Promotion[]>([]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [properties]);
 
   useEffect(() => {
     const fetchFeatured = async () => {
@@ -92,8 +97,19 @@ const FeaturedProperties = ({ properties }: FeaturedPropertiesProps) => {
     fetchFeatured();
   }, []);
 
-  // Build featured list: admin-featured first (by order), then premium users' properties (alphabetical), then remaining
-  const sortedProperties = [...properties].sort((a, b) => {
+  const eligibleProperties = useMemo(
+    () => properties.filter((property) =>
+      featuredPropertyIds.has(property.id) ||
+      (property.userId ? premiumUserIds.has(property.userId) : false)
+    ),
+    [properties, featuredPropertyIds, premiumUserIds]
+  );
+
+  useEffect(() => {
+    onFeaturedPropertyIdsChange?.(eligibleProperties.map((property) => property.id));
+  }, [eligibleProperties, onFeaturedPropertyIdsChange]);
+
+  const sortedProperties = [...eligibleProperties].sort((a, b) => {
     const aFeatured = featuredPropertyIds.has(a.id);
     const bFeatured = featuredPropertyIds.has(b.id);
     const aPremium = a.userId ? premiumUserIds.has(a.userId) : false;
@@ -164,14 +180,16 @@ const FeaturedProperties = ({ properties }: FeaturedPropertiesProps) => {
 
   const gridItems = buildGridItems();
 
+  if (!sortedProperties.length && !promotions.length) return null;
+
   return (
     <section className="py-6">
       <div className="mb-6">
-        <h2 className="text-2xl font-bold text-foreground">Featured Posts</h2>
-        <p className="text-muted-foreground mt-1">Handpicked properties for you</p>
+        <h2 className="text-xl font-semibold tracking-tight text-foreground">Featured listings</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Selected listings and current promotions.</p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-1 lg:grid-cols-4 gap-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 lg:gap-6">
         {gridItems.map((item) => {
           if (item.type === 'promo') {
             return (

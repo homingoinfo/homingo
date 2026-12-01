@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { ArrowLeft, Camera, Mail, Phone, MapPin, Edit2, Save, X, Loader2, Settings, Bell, Moon, Sun, Shield, LogOut, Users, Building2, Briefcase } from 'lucide-react';
+import { ArrowLeft, Camera, Mail, Phone, MapPin, Edit2, Save, X, Loader2, Settings, Bell, Moon, Sun, Shield, LogOut, Users, Building2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,6 +15,12 @@ import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import Header from '@/components/Header';
 import { clearCurrentUserRoleCache } from '@/hooks/useCurrentUserRole';
+
+const getErrorMessage = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'message' in error &&
+  typeof error.message === 'string'
+    ? error.message
+    : 'Please try again.';
 
 const Profile = () => {
   const navigate = useNavigate();
@@ -59,9 +65,10 @@ const Profile = () => {
           supabase.from('profiles').select('*').eq('user_id', user.id).maybeSingle(),
           supabase.from('user_preferences').select('*').eq('user_id', user.id).maybeSingle(),
         ]);
-        const { data: roleData } = await supabase.rpc('get_user_role', {
+        const { data: roleData, error: roleError } = await supabase.rpc('get_user_role', {
           _user_id: user.id,
         });
+        if (roleError) throw roleError;
         if (roleData === 'tenant' || roleData === 'broker' || roleData === 'agent') {
           setActiveRole(roleData);
         }
@@ -105,7 +112,7 @@ const Profile = () => {
         console.error('Error fetching profile:', error);
         toast({
           title: 'Error loading profile',
-          description: 'Please try again later.',
+          description: getErrorMessage(error),
           variant: 'destructive',
         });
       } finally {
@@ -178,8 +185,19 @@ const Profile = () => {
   };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file || !user) return;
+
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      toast({
+        title: 'Unsupported image format',
+        description: 'Choose a JPG, PNG, or WebP image.',
+        variant: 'destructive',
+      });
+      input.value = '';
+      return;
+    }
 
     if (file.size > 5 * 1024 * 1024) {
       toast({
@@ -187,10 +205,12 @@ const Profile = () => {
         description: 'Please select an image under 5MB',
         variant: 'destructive',
       });
+      input.value = '';
       return;
     }
 
     setIsUploading(true);
+    let uploadStage: 'storage' | 'profile' = 'storage';
 
     try {
       const fileExt = file.name.split('.').pop();
@@ -199,10 +219,15 @@ const Profile = () => {
       // Upload to storage
       const { error: uploadError } = await supabase.storage
         .from('avatars')
-        .upload(fileName, file, { upsert: true });
+        .upload(fileName, file, {
+          cacheControl: '3600',
+          contentType: file.type,
+          upsert: true,
+        });
 
       if (uploadError) throw uploadError;
 
+      uploadStage = 'profile';
       // Get public URL with cache busting
       const { data: { publicUrl } } = supabase.storage
         .from('avatars')
@@ -231,12 +256,13 @@ const Profile = () => {
     } catch (error) {
       console.error('Error uploading avatar:', error);
       toast({
-        title: 'Upload failed',
-        description: 'Please try again.',
+        title: uploadStage === 'storage' ? 'Photo upload failed' : 'Could not save profile photo',
+        description: getErrorMessage(error),
         variant: 'destructive',
       });
     } finally {
       setIsUploading(false);
+      input.value = '';
     }
   };
 
@@ -319,25 +345,14 @@ const Profile = () => {
     }
   };
 
-  const handleRoleSwitch = async (nextRole: 'tenant' | 'broker' | 'agent') => {
+  const handleRoleSwitch = async (nextRole: 'tenant' | 'broker') => {
     if (!user || nextRole === activeRole) return;
     setSwitchingToRole(nextRole);
     try {
       const { error: rpcError } = await supabase.rpc('switch_user_role', {
         new_role: nextRole,
       });
-      if (rpcError) {
-        const { data: existingRole } = await supabase
-          .from('user_roles')
-          .select('id')
-          .eq('user_id', user.id)
-          .maybeSingle();
-
-        const fallback = existingRole?.id
-          ? await supabase.from('user_roles').update({ role: nextRole }).eq('user_id', user.id)
-          : await supabase.from('user_roles').insert({ user_id: user.id, role: nextRole });
-        if (fallback.error) throw fallback.error;
-      }
+      if (rpcError) throw rpcError;
 
       clearCurrentUserRoleCache(user.id);
       setActiveRole(nextRole);
@@ -348,7 +363,7 @@ const Profile = () => {
     } catch (error) {
       toast({
         title: 'Could not switch profile',
-        description: error instanceof Error ? error.message : 'Please try again.',
+        description: getErrorMessage(error),
         variant: 'destructive',
       });
     } finally {
@@ -443,11 +458,10 @@ const Profile = () => {
                       {activeRole}
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {([
                       { id: 'tenant', label: 'Tenant', detail: 'Find a place to live', icon: Users },
                       { id: 'broker', label: 'Broker', detail: 'Help clients find homes', icon: Building2 },
-                      { id: 'agent', label: 'Agent', detail: 'Manage property listings', icon: Briefcase },
                     ] as const).map(({ id, label, detail, icon: Icon }) => (
                       <button
                         key={id}

@@ -1,0 +1,14 @@
+# Homingo
+
+> Homingo is a location-based property discovery platform for Bengaluru and cities across India. People can search listings by neighborhood, save properties, and contact posters.
+
+Property details are provided by listing posters. Confirm availability, price, location, and other details directly with the poster; Homingo does not guarantee that a listing is verified.
+
+## Pages
+
+- [Explore properties](https://www.homingo.site/): Search active property listings and review the information shared by posters.
+- [Find a roommate](https://www.homingo.site/need-roommate): Browse roommate listings and search by location.
+- [About Homingo](https://www.homingo.site/about): Learn about the platform.
+- [Help center](https://www.homingo.site/help): Find help and support information.
+- [Privacy policy](https://www.homingo.site/privacy): Read the privacy policy.
+- [Terms of service](https://www.homingo.site/terms): Read the terms of service.

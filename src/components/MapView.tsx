@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Property } from "@/types/property";
+import { formatCityName } from "@/lib/locations";
 import homePinImage from "@/assets/home-pin.png";
 import MapDistanceOverlay from "./MapDistanceOverlay";
 import MapSearchAlert from "./MapSearchAlert";
@@ -191,13 +192,15 @@ const MapView = ({ properties, propertyCount, userLocation, showNearMe, onBadgeC
 
       const popupContent = document.createElement("div");
       popupContent.style.minWidth = "220px";
-      popupContent.style.fontFamily = "'Inter',sans-serif";
+      popupContent.style.fontFamily = "'Manrope',system-ui,sans-serif";
 
-      const image = document.createElement("img");
-      image.src = property.image;
-      image.alt = property.title;
-      image.style.cssText = "width:100%;height:100px;object-fit:cover;border-radius:8px;margin-bottom:8px;";
-      popupContent.appendChild(image);
+      if (property.image) {
+        const image = document.createElement("img");
+        image.src = property.image;
+        image.alt = property.title;
+        image.style.cssText = "width:100%;height:100px;object-fit:cover;border-radius:8px;margin-bottom:8px;";
+        popupContent.appendChild(image);
+      }
 
       const title = document.createElement("div");
       title.textContent = property.title;
@@ -205,7 +208,7 @@ const MapView = ({ properties, propertyCount, userLocation, showNearMe, onBadgeC
       popupContent.appendChild(title);
 
       const location = document.createElement("div");
-      location.textContent = `${property.location}, ${property.city}`;
+      location.textContent = `${property.location}, ${formatCityName(property.city)}`;
       location.style.cssText = "font-size:12px;color:#666;";
       popupContent.appendChild(location);
 

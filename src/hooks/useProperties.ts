@@ -39,7 +39,7 @@ export const useProperties = () => {
         bedrooms: p.bedrooms || 0,
         bathrooms: p.bathrooms || 0,
         sqft: p.sqft || 0,
-        image: p.images?.[0] || 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=600&h=400&fit=crop',
+        image: p.images?.[0] || '',
         isFeatured: false,
         tenantType: p.tenant_type as 'bachelors' | 'family' | 'anyone' | 'male' | 'female' | undefined,
         userId: p.user_id,

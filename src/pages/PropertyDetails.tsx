@@ -46,12 +46,12 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { properties } from '@/data/properties';
 import { Property } from '@/types/property';
 import { usePremiumGate } from '@/hooks/usePremiumGate';
 import { usePremiumLimits } from '@/hooks/usePremiumLimits';
 import { PREMIUM_COMING_SOON } from '@/data/premiumPlans';
 import { getRoommateNeedLabel } from '@/lib/roommate';
+import { formatCityName } from '@/lib/locations';
 
 const SAVED_PROPERTIES_STORAGE_KEY = 'saved-properties';
 
@@ -132,8 +132,6 @@ const PropertyDetails = () => {
     message: '',
   });
 
-  // First check static properties, then fetch from database
-  const staticProperty = properties.find((p) => p.id === id);
   const cachedProperty = (location.state as { property?: Property } | null)?.property;
 
   // Fetch property from database
@@ -172,11 +170,6 @@ const PropertyDetails = () => {
         return;
       }
       
-      if (staticProperty) {
-        if (active) setIsLoading(false);
-        return;
-      }
-
       if (cachedProperty?.id === id) {
         if (active) {
           setDbProperty(cachedProperty);
@@ -213,7 +206,7 @@ const PropertyDetails = () => {
           bathrooms: data.bathrooms || 0,
           sqft: data.sqft || 0,
           viewsCount: typeof data.views_count === 'number' ? data.views_count : undefined,
-          image: data.images?.[0] || 'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=600&h=400&fit=crop',
+          image: data.images?.[0] || '',
           images: data.images || [],
           isFeatured: false,
           tenantType: data.tenant_type as 'bachelors' | 'family' | 'anyone' | 'male' | 'female' | undefined,
@@ -241,7 +234,7 @@ const PropertyDetails = () => {
     return () => {
       active = false;
     };
-  }, [id, staticProperty, cachedProperty]);
+  }, [id, cachedProperty]);
 
   // Fetch current user's role
   useEffect(() => {
@@ -260,7 +253,7 @@ const PropertyDetails = () => {
       
       const { data: profile } = await supabase
         .from('profiles')
-        .select('name, avatar_url, phone')
+        .select('name, avatar_url, phone, verified')
         .eq('user_id', propertyOwnerId)
         .maybeSingle();
       
@@ -353,29 +346,18 @@ const PropertyDetails = () => {
     }
   }, [chatMessages]);
 
-  // Use static property or database property
-  const property = staticProperty || dbProperty;
+  const property = dbProperty;
   const isSaved = savedIds.has(property?.id ?? '');
-  const description = property?.description || `This beautiful ${property?.bhk ? `${property.bhk}BHK` : ''} property is located in the heart of ${property?.location}, ${property?.city}. It offers spacious rooms with excellent ventilation and natural lighting. The property is well-maintained and comes with modern amenities. Close proximity to schools, hospitals, shopping centers, and public transportation makes this an ideal choice for families.`;
+  const description = property?.description || '';
 
-  // Use DB images if available, otherwise use property.image with mock images
-  const images = dbProperty?.images?.length > 0 
-    ? dbProperty.images 
-    : staticProperty && property
-      ? [
-          property.image,
-          'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=800&h=600&fit=crop',
-          'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=800&h=600&fit=crop',
-          'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=800&h=600&fit=crop',
-        ]
-      : property?.image ? [property.image] : [];
+  const images = property?.images?.length ? property.images : property?.image ? [property.image] : [];
 
   // Owner data from real profile
   const ownerPhone = ownerProfile?.phone || null;
   const owner = {
     name: ownerProfile?.name || 'Property Owner',
     phone: ownerPhone ? (ownerPhone.startsWith('+') ? ownerPhone : `+91 ${ownerPhone}`) : null,
-    verified: true,
+    verified: ownerProfile?.verified === true,
   };
 
   const isDatabaseProperty = !!dbProperty && !!propertyOwnerId;
@@ -771,12 +753,14 @@ const PropertyDetails = () => {
               <button
                 onClick={handleToggleSaved}
                 disabled={isLoadingSaved || pendingIds.has(property?.id ?? '')}
+                aria-label={isSaved ? 'Remove property from saved' : 'Save property'}
                 className="w-10 h-10 rounded-full bg-muted flex items-center justify-center hover:bg-muted/80 transition-colors"
               >
                 <Heart className={`w-5 h-5 ${isSaved ? 'fill-destructive text-destructive' : 'text-foreground'}`} />
               </button>
               <button
                 onClick={handleShare}
+                aria-label="Share property"
                 className="w-10 h-10 rounded-full bg-muted flex items-center justify-center hover:bg-muted/80 transition-colors"
               >
                 <Share2 className="w-5 h-5 text-foreground" />
@@ -792,14 +776,21 @@ const PropertyDetails = () => {
           <div className="lg:col-span-2 space-y-6">
             {/* Image Gallery */}
             <div className="relative rounded-xl overflow-hidden bg-muted aspect-[16/10]">
-              <img
-                src={images[currentImageIndex]}
-                alt={property.title}
-                loading="eager"
-                fetchPriority="high"
-                decoding="async"
-                className={`w-full h-full object-cover transition-all ${isGated && currentImageIndex > 0 ? 'blur-lg' : ''}`}
-              />
+              {images.length > 0 ? (
+                <img
+                  src={images[currentImageIndex]}
+                  alt={property.title}
+                  loading="eager"
+                  fetchPriority="high"
+                  decoding="async"
+                  className={`h-full w-full object-cover transition-all ${isGated && currentImageIndex > 0 ? 'blur-lg' : ''}`}
+                />
+              ) : (
+                <div role="img" aria-label="No property photos have been added" className="flex h-full flex-col items-center justify-center gap-3 bg-secondary text-primary/55">
+                  <Home className="h-10 w-10" aria-hidden="true" />
+                  <p className="text-sm font-medium text-muted-foreground">No photos have been added</p>
+                </div>
+              )}
               
               {/* Gated overlay on blurred images */}
               {isGated && currentImageIndex > 0 && (
@@ -813,23 +804,31 @@ const PropertyDetails = () => {
               )}
               
               {/* Image Navigation */}
-              <button
-                onClick={handlePrevImage}
-                className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-card/90 backdrop-blur-sm flex items-center justify-center hover:bg-card transition-colors"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <button
-                onClick={handleNextImage}
-                className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-card/90 backdrop-blur-sm flex items-center justify-center hover:bg-card transition-colors"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
+              {images.length > 1 && (
+                <>
+                  <button
+                    onClick={handlePrevImage}
+                    aria-label="Previous property photo"
+                    className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-card/90 flex items-center justify-center hover:bg-card transition-colors"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    onClick={handleNextImage}
+                    aria-label="Next property photo"
+                    className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-card/90 flex items-center justify-center hover:bg-card transition-colors"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </>
+              )}
 
               {/* Image Counter */}
-              <div className="absolute bottom-4 left-4 px-3 py-1.5 rounded-full bg-foreground/80 text-background text-sm font-medium">
-                {currentImageIndex + 1} / {images.length}
-              </div>
+              {images.length > 0 && (
+                <div className="absolute bottom-4 left-4 px-3 py-1.5 rounded-md bg-foreground/80 text-background text-sm font-medium">
+                  {currentImageIndex + 1} / {images.length}
+                </div>
+              )}
 
               {/* Video Button */}
               {property.videos?.length > 0 && (
@@ -844,25 +843,29 @@ const PropertyDetails = () => {
             </div>
 
             {/* Thumbnail Strip */}
-            <div className="flex gap-2 overflow-x-auto pb-2">
-              {images.map((img, index) => (
-                <button
-                  key={index}
-                  onClick={() => setCurrentImageIndex(index)}
-                  className={`flex-shrink-0 w-20 h-16 rounded-lg overflow-hidden border-2 transition-colors ${
-                    index === currentImageIndex ? 'border-primary' : 'border-transparent'
-                  }`}
-                >
-                  <img
-                    src={img}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                    className={`w-full h-full object-cover ${isGated && index > 0 ? 'blur-md' : ''}`}
-                  />
-                </button>
-              ))}
-            </div>
+            {images.length > 1 && (
+              <div className="flex gap-2 overflow-x-auto pb-2">
+                {images.map((img, index) => (
+                  <button
+                    key={img + index}
+                    onClick={() => setCurrentImageIndex(index)}
+                    aria-label={`View property photo ${index + 1}`}
+                    aria-current={index === currentImageIndex}
+                    className={`h-16 w-20 flex-shrink-0 overflow-hidden rounded-md border-2 transition-colors ${
+                      index === currentImageIndex ? 'border-primary' : 'border-transparent'
+                    }`}
+                  >
+                    <img
+                      src={img}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      className={`h-full w-full object-cover ${isGated && index > 0 ? 'blur-md' : ''}`}
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Property Info */}
             <div className="space-y-4">
@@ -907,7 +910,7 @@ const PropertyDetails = () => {
                     <Lock className="inline w-3.5 h-3.5 ml-1 text-primary" />
                   </span>
                 ) : (
-                  <span>{property.location}, {property.city}</span>
+                  <span>{property.location}, {formatCityName(property.city)}</span>
                 )}
               </div>
 
@@ -941,7 +944,7 @@ const PropertyDetails = () => {
             {/* Description */}
             <div className="space-y-3 relative">
               <h2 className="text-lg font-semibold text-foreground">Description</h2>
-              {(() => {
+              {description ? (() => {
                 const desc = description;
                 if (isGated) {
                   const halfLen = Math.floor(desc.length / 2);
@@ -975,20 +978,19 @@ const PropertyDetails = () => {
                     )}
                   </>
                 );
-              })()}
+              })() : (
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  No description has been added for this property.
+                </p>
+              )}
             </div>
 
             {/* Property Amenities */}
             <div className="space-y-3">
               <h2 className="text-lg font-semibold text-foreground">Amenities</h2>
-              <div className="flex flex-wrap gap-2">
-                {['24/7 Security', 'Power Backup', 'Parking', 'Gym', 'Swimming Pool', 'Lift'].map((amenity) => (
-                  <div key={amenity} className="flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5">
-                    <Check className="h-3.5 w-3.5 text-primary" />
-                    <span className="text-xs sm:text-sm">{amenity}</span>
-                  </div>
-                ))}
-              </div>
+              <p className="text-sm text-muted-foreground">
+                Amenities have not been provided for this property.
+              </p>
             </div>
 
             {/* AI-Powered Nearby Amenities */}

@@ -10,6 +10,7 @@ interface PropertyGridProps {
   title?: string;
   showViewAll?: boolean;
   excludeFeatured?: boolean;
+  excludePropertyIds?: ReadonlySet<string>;
 }
 
 const PropertyGrid = ({ 
@@ -18,13 +19,17 @@ const PropertyGrid = ({
   title = 'All Properties', 
   showViewAll = false,
   excludeFeatured = false,
+  excludePropertyIds,
 }: PropertyGridProps) => {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 12;
   const { isUserBoosted } = useBoostedUsers();
 
   const sortedProperties = useMemo(() => {
-    const filtered = excludeFeatured ? properties.filter(p => !p.isFeatured) : properties;
+    const filtered = properties.filter((property) =>
+      (!excludeFeatured || !property.isFeatured) &&
+      !excludePropertyIds?.has(property.id)
+    );
 
     if (sortBy !== 'relevance') return filtered;
 
@@ -33,11 +38,11 @@ const PropertyGrid = ({
       const bIsBoosted = b.userId ? isUserBoosted(b.userId) : false;
       return Number(bIsBoosted) - Number(aIsBoosted);
     });
-  }, [properties, excludeFeatured, isUserBoosted, sortBy]);
+  }, [properties, excludeFeatured, excludePropertyIds, isUserBoosted, sortBy]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [properties, excludeFeatured, sortBy]);
+  }, [properties, excludeFeatured, excludePropertyIds, sortBy]);
   
   const totalPages = Math.ceil(sortedProperties.length / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
@@ -60,7 +65,7 @@ const PropertyGrid = ({
       </div>
 
       {currentProperties.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-1 lg:grid-cols-4 gap-3 sm:gap-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 lg:gap-6">
           {currentProperties.map((property) => (
             <div key={property.id}>
               <PropertyCard 
@@ -71,8 +76,11 @@ const PropertyGrid = ({
           ))}
         </div>
       ) : (
-        <div className="text-center py-12 text-muted-foreground">
-          No properties found matching your criteria
+        <div className="rounded-xl border border-border bg-card px-6 py-12 text-center">
+          <h3 className="font-semibold text-foreground">No matching properties</h3>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Try a different area or adjust your filters to see more listings.
+          </p>
         </div>
       )}
 

@@ -1150,6 +1150,45 @@ export type Database = {
           },
         ]
       }
+      property_drafts: {
+        Row: {
+          available_date: string | null
+          created_at: string
+          form_data: Json
+          id: string
+          images: string[]
+          latitude: number | null
+          longitude: number | null
+          updated_at: string
+          user_id: string
+          video_paths: string[]
+        }
+        Insert: {
+          available_date?: string | null
+          created_at?: string
+          form_data?: Json
+          id?: string
+          images?: string[]
+          latitude?: number | null
+          longitude?: number | null
+          updated_at?: string
+          user_id: string
+          video_paths?: string[]
+        }
+        Update: {
+          available_date?: string | null
+          created_at?: string
+          form_data?: Json
+          id?: string
+          images?: string[]
+          latitude?: number | null
+          longitude?: number | null
+          updated_at?: string
+          user_id?: string
+          video_paths?: string[]
+        }
+        Relationships: []
+      }
       push_subscriptions: {
         Row: {
           auth: string

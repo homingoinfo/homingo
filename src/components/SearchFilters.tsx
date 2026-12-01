@@ -88,6 +88,10 @@ const SearchFilters = ({
   const [suggestions, setSuggestions] = useState<{ description: string; place_id: string; main_text?: string; secondary_text?: string; types?: string[] }[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [isGettingLocation, setIsGettingLocation] = useState(false);
+
+  useEffect(() => {
+    setLocationInput(filters.location);
+  }, [filters.location]);
   const [userCoordinates, setUserCoordinates] = useState<{ lat: number; lng: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const suggestionsRef = useRef<HTMLDivElement>(null);
@@ -470,7 +474,7 @@ const SearchFilters = ({
   };
 
   return (
-    <div className="sticky top-14 sm:top-16 z-40 bg-card border-b border-border pt-0 pb-4 shadow-sm">
+    <div className="sticky top-14 sm:top-16 z-40 border-b border-border bg-background pt-0 pb-4">
       <div className="container mx-auto px-4 space-y-3">
         {/* Row 1: Search bar + Sort */}
         <div className="flex items-center gap-3">
@@ -483,7 +487,7 @@ const SearchFilters = ({
               value={locationInput}
               onChange={(e) => handleLocationChange(e.target.value)}
               onFocus={handleInputFocus}
-              className="pl-10 pr-10 rounded-xl h-11 border-2 border-border"
+              className="pl-10 pr-10 rounded-lg h-11 border border-border"
             />
             <button
               onClick={(e) => handleUseCurrentLocation(e)}
@@ -574,10 +578,10 @@ const SearchFilters = ({
         </div>
 
         {/* Row 2: Filter chips + Search button + View tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide">
+        <div className="flex flex-wrap items-center gap-2">
           {/* BHK Type Dropdown */}
           <Select value={filters.bhkType} onValueChange={(value) => onFilterChange({ ...filters, bhkType: value, propertyType: value !== 'All' ? 'All' : filters.propertyType })}>
-            <SelectTrigger className="w-auto min-w-[120px] rounded-md border border-border h-9 text-sm">
+            <SelectTrigger aria-label="Filter by bedrooms" className="w-auto min-w-[120px] rounded-md border border-border h-9 text-sm">
               <SelectValue placeholder="All BHK" />
             </SelectTrigger>
             <SelectContent className="bg-popover border border-border shadow-lg z-50">
@@ -589,7 +593,7 @@ const SearchFilters = ({
 
           {/* Tenant Type */}
           <Select value={filters.tenantType} onValueChange={(value: TenantType) => onFilterChange({ ...filters, tenantType: value })}>
-            <SelectTrigger className="w-auto min-w-[130px] rounded-md border border-border h-9 text-sm">
+            <SelectTrigger aria-label="Filter by tenant type" className="w-auto min-w-[130px] rounded-md border border-border h-9 text-sm">
               <SelectValue placeholder="Tenant Type" />
             </SelectTrigger>
             <SelectContent>
@@ -636,13 +640,13 @@ const SearchFilters = ({
           </div>
 
           {/* Search Button */}
-          <Button onClick={onSearch} size="icon" className="rounded-md h-9 w-9 flex-shrink-0">
+          <Button onClick={onSearch} size="icon" aria-label="Search listings" className="rounded-md h-9 w-9 flex-shrink-0">
             <Search className="w-4 h-4" />
           </Button>
 
           {/* Clear Filters */}
           {hasActiveFilters && (
-            <button onClick={clearFilters} className="flex-shrink-0 p-2 text-muted-foreground hover:text-foreground transition-colors" title="Clear filters">
+            <button onClick={clearFilters} aria-label="Clear filters" className="flex-shrink-0 p-2 text-muted-foreground hover:text-foreground transition-colors" title="Clear filters">
               <FilterX className="w-4 h-4" />
             </button>
           )}

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Home, MessageSquare, Bell, Heart, Users, Plus, LogIn, Search, Info, CircleHelp } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Home, MessageSquare, Bell, Heart, Users, Plus, LogIn, Search, Info, CircleHelp, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import PostPropertyForm from './PostPropertyForm';
 import ProfileDropdown from './ProfileDropdown';
@@ -19,9 +19,21 @@ interface HeaderProps {
 
 const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav = false }: HeaderProps) => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, loading } = useAuth();
   const [isPostFormOpen, setIsPostFormOpen] = useState(false);
+  const [postFormDraftId, setPostFormDraftId] = useState<string | null>(null);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+
+  useEffect(() => {
+    const requestedDraftId = searchParams.get('draft');
+    if (!requestedDraftId) return;
+    setPostFormDraftId(requestedDraftId);
+    setIsPostFormOpen(true);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('draft');
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   // Fetch unread notification count
   useEffect(() => {
@@ -62,22 +74,23 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
 
   const navItems = marketingNav
     ? [
-        { id: 'home', label: 'Home', icon: Home },
-        { id: 'explore', label: 'Explore Properties', icon: Search },
-        { id: 'about', label: 'About Us', icon: Info },
+        { id: 'explore', label: 'Explore', icon: Search },
+        { id: 'locations', label: 'Locations', icon: MapPin },
+        { id: 'about', label: 'About', icon: Info },
         { id: 'help', label: 'Help', icon: CircleHelp },
       ]
     : [
         { id: 'home', label: 'Home', icon: Home },
         { id: 'roommate', label: 'Roommate', icon: Users },
-        { id: 'messaging', label: 'Messaging', icon: MessageSquare },
+        { id: 'messaging', label: 'Messages', icon: MessageSquare },
         { id: 'saved', label: 'Saved', icon: Heart },
-        { id: 'notifications', label: 'Notifications', icon: Bell },
+        { id: 'notifications', label: 'Alerts', icon: Bell },
       ];
 
   const navigateToItem = (id: string) => {
     onTabChange?.(id);
     if (id === 'explore') navigate('/#all-properties');
+    else if (id === 'locations') navigate('/#popular-locations');
     else if (id === 'home') navigate('/');
     else if (id === 'about') navigate('/about');
     else if (id === 'help') navigate('/help');
@@ -104,12 +117,12 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
             </button>
 
             {/* Navigation */}
-            <nav className="hidden md:flex items-center gap-1">
+            <nav className="hidden lg:flex items-center gap-0.5">
               {navItems.map((item) => (
                 <button
                   key={item.id}
                   onClick={() => navigateToItem(item.id)}
-                  className={`relative inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors ${
+                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-sm transition-colors ${
                     activeTab === item.id
                       ? 'bg-secondary font-semibold text-primary'
                       : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -120,7 +133,7 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
                   aria-current={activeTab === item.id ? 'page' : undefined}
                 >
                   <span className="relative inline-flex">
-                    <item.icon className="w-5 h-5" />
+                    <item.icon className="hidden h-4 w-4 shrink-0 xl:block" />
                     {item.id === 'notifications' && unreadNotifCount > 0 && (
                       <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-none text-destructive-foreground">
                         {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
@@ -142,7 +155,7 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
                 <Button
                   variant="outline"
                   size="icon"
-                  className="md:hidden h-9 w-9 relative shrink-0"
+                  className="lg:hidden h-9 w-9 relative shrink-0"
                   onClick={() => navigate('/notifications')}
                   aria-label={unreadNotifCount > 0
                     ? `Notifications, ${unreadNotifCount} unread`
@@ -164,7 +177,10 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
               {/* Post Ad - hidden on mobile/tablet, shown on desktop */}
               {!marketingNav && <Button 
                 className="hidden md:flex gap-2 rounded-lg font-semibold"
-                onClick={() => setIsPostFormOpen(true)}
+                onClick={() => {
+                  setPostFormDraftId(null);
+                  setIsPostFormOpen(true);
+                }}
               >
                 <Plus className="w-4 h-4" />
                 Post Ad
@@ -188,7 +204,7 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
             </div>
           </div>
           {marketingNav && (
-            <nav aria-label="Main navigation" className="flex gap-1 overflow-x-auto pb-2 md:hidden">
+            <nav aria-label="Main navigation" className="flex gap-1 overflow-x-auto pb-2 lg:hidden">
               {navItems.map((item) => (
                 <button
                   key={item.id}
@@ -211,7 +227,11 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
 
       <PostPropertyForm 
         isOpen={isPostFormOpen} 
-        onClose={() => setIsPostFormOpen(false)}
+        onClose={() => {
+          setIsPostFormOpen(false);
+          setPostFormDraftId(null);
+        }}
+        draftId={postFormDraftId}
         onPropertyAdded={onPropertyAdded}
       />
     </>

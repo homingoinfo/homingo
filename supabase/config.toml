@@ -1,4 +1,4 @@
-project_id = "bhzfrnypikjwkxzguikx"
+project_id = "nsgbmfgkxcwrdoipxuyr"
 
 [functions.towny-chat]
 verify_jwt = false
@@ -31,6 +31,9 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.phone-login]
+verify_jwt = false
+
+[functions.password-login]
 verify_jwt = false
 
 [functions.firebase-phone-auth]

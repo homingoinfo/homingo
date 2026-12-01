@@ -12,3 +12,5 @@ Allow: /
 
 User-agent: *
 Allow: /
+
+Agentmap: https://www.homingo.site/.well-known/ard.json
