@@ -115,7 +115,7 @@ const PropertyDetails = () => {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [newMessage, setNewMessage] = useState('');
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
-  const [ownerProfile, setOwnerProfile] = useState<{ name: string | null; avatar_url: string | null; phone: string | null } | null>(null);
+  const [ownerProfile, setOwnerProfile] = useState<{ name: string | null; avatar_url: string | null; phone: string | null; verified: boolean | null } | null>(null);
   const [propertyOwnerId, setPropertyOwnerId] = useState<string | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const [isLoading, setIsLoading] = useState(true);
