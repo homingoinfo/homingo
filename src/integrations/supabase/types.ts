@@ -1696,6 +1696,18 @@ export type Database = {
         Args: { _user_id: string }
         Returns: Database["public"]["Enums"]["app_role"]
       }
+      grant_admin_role: {
+        Args: { _email: string }
+        Returns: string
+      }
+      request_admin_access: {
+        Args: { _email: string }
+        Returns: string
+      }
+      respond_to_admin_access_invitation: {
+        Args: { _decision: string; _invitation_id: string }
+        Returns: string
+      }
       switch_user_role: {
         Args: { new_role: string }
         Returns: Database["public"]["Enums"]["app_role"]

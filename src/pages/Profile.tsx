@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { ArrowLeft, Camera, Mail, Phone, MapPin, Edit2, Save, X, Loader2, Settings, Bell, Moon, Sun, Shield, LogOut, Users, Building2 } from 'lucide-react';
+import { ArrowLeft, Camera, Mail, Phone, MapPin, Edit2, Save, X, Loader2, Settings, Bell, Moon, Sun, LogOut, Users, Building2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -39,7 +39,6 @@ const Profile = () => {
     emailNotifications: true,
     pushNotifications: false,
     darkMode: false,
-    twoFactorAuth: false,
   });
   const [settingsLoaded, setSettingsLoaded] = useState(false);
 
@@ -98,7 +97,6 @@ const Profile = () => {
             emailNotifications: p.email_notifications ?? true,
             pushNotifications: p.push_notifications ?? false,
             darkMode: p.dark_mode ?? false,
-            twoFactorAuth: p.two_factor_auth ?? false,
           });
           // Apply dark mode
           if (p.dark_mode) {
@@ -150,7 +148,6 @@ const Profile = () => {
       emailNotifications: 'email_notifications',
       pushNotifications: 'push_notifications',
       darkMode: 'dark_mode',
-      twoFactorAuth: 'two_factor_auth',
     };
 
     try {
@@ -167,7 +164,6 @@ const Profile = () => {
         emailNotifications: 'Email Notifications',
         pushNotifications: 'Push Notifications',
         darkMode: 'Dark Mode',
-        twoFactorAuth: 'Two-Factor Auth',
       };
 
       toast({
@@ -176,9 +172,13 @@ const Profile = () => {
     } catch (error) {
       // Revert on error
       setSettings(prev => ({ ...prev, [setting]: !newValue }));
+      if (setting === 'darkMode') {
+        document.documentElement.classList.toggle('dark', !newValue);
+      }
+      console.error(`Failed to save ${setting} preference:`, error);
       toast({
         title: 'Failed to save setting',
-        description: 'Please try again.',
+        description: getErrorMessage(error),
         variant: 'destructive',
       });
     }
@@ -658,29 +658,6 @@ const Profile = () => {
                     <Switch
                       checked={settings.darkMode}
                       onCheckedChange={() => handleSettingChange('darkMode')}
-                    />
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Security Card */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <Shield className="w-5 h-5" />
-                    Security
-                  </CardTitle>
-                  <CardDescription>Manage your account security</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="font-medium">Two-Factor Authentication</p>
-                      <p className="text-sm text-muted-foreground">Add an extra layer of security</p>
-                    </div>
-                    <Switch
-                      checked={settings.twoFactorAuth}
-                      onCheckedChange={() => handleSettingChange('twoFactorAuth')}
                     />
                   </div>
                 </CardContent>

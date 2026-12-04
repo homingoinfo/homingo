@@ -25,7 +25,14 @@ export const useProperties = () => {
       }
 
       // Transform database records to Property type
-      const transformedProperties: Property[] = (data || []).map((p) => ({
+      const validProperties = (data || []).filter(
+        (p) => typeof p.property_type === 'string' && p.property_type.trim().length > 0,
+      );
+      if (validProperties.length !== (data || []).length) {
+        console.warn('Skipped property listings with no property type.');
+      }
+
+      const transformedProperties: Property[] = validProperties.map((p) => ({
         id: p.id,
         title: p.title,
         location: p.area,

@@ -10,25 +10,50 @@ import { supabase } from '@/integrations/supabase/client';
 import homingoLogo from '@/assets/homingo-logo.png';
 import { isAdminEmail } from '@/lib/admin';
 
-type RoleChoice = 'tenant' | 'broker';
+type RoleChoice = 'tenant' | 'agent' | 'broker';
+const EMAIL_SIGNUP_EMAIL_KEY = 'homingo_email_signup_email';
+const EMAIL_SIGNUP_STARTED_AT_KEY = 'homingo_email_signup_started_at';
+const SIGNUP_WINDOW_MS = 5 * 60 * 1000;
 
-const getErrorMessage = (error: unknown) =>
-  typeof error === 'object' && error !== null && 'message' in error &&
-  typeof error.message === 'string'
+const getErrorMessage = (error: unknown) => {
+  if (typeof error !== 'object' || error === null) return 'Please try again.';
+
+  const message = 'message' in error && typeof error.message === 'string'
     ? error.message
-    : 'Please try again.';
+    : '';
+  const code = 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : '';
+  const constraint = 'constraint' in error && typeof error.constraint === 'string'
+    ? error.constraint
+    : '';
+
+  if (code === '23505' && /profiles.*phone|phone.*profiles/i.test(constraint || message)) {
+    return 'This mobile number already exists. Please use another number.';
+  }
+  if (/failed to send a request to the edge function/i.test(message)) {
+    return 'The profile service is unavailable. Please refresh the page and try again.';
+  }
+
+  return message || 'Please try again.';
+};
 
 const RoleSelection = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user } = useAuth();
-  const isNewAccount = user
-    ? Date.now() - new Date(user.created_at).getTime() < 60_000
-    : false;
+  const accountAge = user ? Date.now() - new Date(user.created_at).getTime() : Number.POSITIVE_INFINITY;
+  const isNewAccount = Boolean(user && (
+    localStorage.getItem('google_setup_required_user_id') === user.id ||
+    user.user_metadata.profile_setup_required === true ||
+    (
+      user.user_metadata.profile_setup_required !== false &&
+      accountAge >= -60_000 &&
+      accountAge <= SIGNUP_WINDOW_MS
+    )
+  ));
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
-  const [location, setLocation] = useState('');
-  const [password, setPassword] = useState('');
   const [selectedRole, setSelectedRole] = useState<RoleChoice>('tenant');
   const [isSaving, setIsSaving] = useState(false);
 
@@ -58,12 +83,17 @@ const RoleSelection = () => {
     // Skip onboarding for returning users who already completed profile
     (async () => {
       const [{ data: profile }, { data: role }] = await Promise.all([
-        supabase.from('profiles').select('name, phone, location').eq('user_id', user.id).maybeSingle(),
+        supabase.from('profiles').select('name, phone').eq('user_id', user.id).maybeSingle(),
         supabase.from('user_roles').select('role').eq('user_id', user.id).maybeSingle(),
       ]);
-      const accountAgeMs = Date.now() - new Date(user.created_at).getTime();
-      const isBrandNew = accountAgeMs < 60_000;
-      if (!isBrandNew && profile?.name && profile?.phone && profile?.location && role) {
+      if (role?.role === 'tenant' || role?.role === 'agent' || role?.role === 'broker') {
+        setSelectedRole(role.role);
+      }
+      const profileSetupPending = user.user_metadata.profile_setup_required === true ||
+        localStorage.getItem('google_setup_required_user_id') === user.id;
+      if (profile?.name && profile?.phone &&
+        (role?.role === 'tenant' || role?.role === 'agent' || role?.role === 'broker') &&
+        !profileSetupPending) {
         navigate('/', { replace: true });
         return;
       }
@@ -74,11 +104,8 @@ const RoleSelection = () => {
       if (profile?.phone) {
         setPhone(prev => prev || profile.phone!.replace(/\D/g, '').slice(-10));
       }
-      if (profile?.location) {
-        setLocation(prev => prev || profile.location || '');
-      }
     })();
-  }, [user, navigate]);
+  }, [user, navigate, isNewAccount]);
 
   const handleContinue = async () => {
     if (!user) return;
@@ -91,29 +118,22 @@ const RoleSelection = () => {
       toast({ title: 'Please enter a valid mobile number', variant: 'destructive' });
       return;
     }
-    if (!location.trim()) {
-      toast({ title: 'Please enter your location', variant: 'destructive' });
-      return;
-    }
-    if (password.length < 6) {
-      toast({ title: 'Password must have at least 6 characters', variant: 'destructive' });
-      return;
-    }
-
     setIsSaving(true);
     try {
-      // Update profile with name and phone
       const name = fullName.trim();
       const normalizedPhone = `+91${phone.trim()}`;
-      const normalizedLocation = location.trim();
-      const { data: authData, error: authError } = await supabase.functions.invoke(
-        'complete-google-profile',
-        {
-          body: { phone: normalizedPhone, password, fullName: name, location: normalizedLocation },
-        },
-      );
-      if (authError) throw authError;
-      if (authData?.error) throw new Error(authData.error);
+
+      const { data: existingPhone, error: phoneLookupError } = await supabase
+        .from('profiles')
+        .select('user_id')
+        .neq('user_id', user.id)
+        .in('phone', [normalizedPhone, phone.trim()])
+        .limit(1)
+        .maybeSingle();
+      if (phoneLookupError) throw phoneLookupError;
+      if (existingPhone) {
+        throw new Error('This mobile number already exists. Please use another number.');
+      }
 
       const { error: profileError } = await supabase
         .from('profiles')
@@ -121,7 +141,6 @@ const RoleSelection = () => {
           user_id: user.id,
           name,
           phone: normalizedPhone,
-          location: normalizedLocation,
         }, { onConflict: 'user_id' });
       if (profileError) throw profileError;
 
@@ -138,11 +157,19 @@ const RoleSelection = () => {
         : await supabase.from('user_roles').insert({ user_id: user.id, role: dbRole });
       if (roleResult.error) throw roleResult.error;
 
+      const { error: metadataError } = await supabase.auth.updateUser({
+        data: { ...user.user_metadata, profile_setup_required: false },
+      });
+      if (metadataError) throw metadataError;
+
       sessionStorage.removeItem('onboarding_role_required');
       localStorage.removeItem('google_setup_required_user_id');
+      localStorage.removeItem(EMAIL_SIGNUP_EMAIL_KEY);
+      localStorage.removeItem(EMAIL_SIGNUP_STARTED_AT_KEY);
       toast({ title: 'Profile setup complete', description: 'Welcome to Homingo!' });
       navigate('/', { replace: true });
     } catch (error: unknown) {
+      console.error('Failed to create account profile:', error);
       toast({ title: 'Failed to save', description: getErrorMessage(error), variant: 'destructive' });
     } finally {
       setIsSaving(false);
@@ -151,6 +178,7 @@ const RoleSelection = () => {
 
   const roleCards = [
     { id: 'tenant' as RoleChoice, title: 'Tenant', description: 'Looking for a room, flat, or PG to rent.', icon: Users },
+    { id: 'agent' as RoleChoice, title: 'Agent', description: 'I manage rentals or help clients find a property.', icon: Building2 },
     { id: 'broker' as RoleChoice, title: 'Broker', description: 'I help clients buy, sell, or rent properties.', icon: Building2 },
   ];
 
@@ -164,7 +192,7 @@ const RoleSelection = () => {
             {isNewAccount ? 'Create Your Account' : 'Complete Your Profile'}
           </h1>
           <p className="text-muted-foreground mt-1 text-sm">
-            {isNewAccount ? 'Add your name, mobile number, and password to get started.' : 'Tell us about yourself to get started'}
+            Add your name, mobile number, and account type to get started.
           </p>
         </div>
 
@@ -198,35 +226,9 @@ const RoleSelection = () => {
           </div>
         </div>
 
-        {/* Location */}
-        <div className="mb-3">
-          <label className="text-sm font-medium text-foreground mb-1 block">Location / City *</label>
-          <Input
-            type="text"
-            placeholder="City, state"
-            autoComplete="address-level2"
-            value={location}
-            onChange={e => setLocation(e.target.value)}
-            className="h-10 rounded-xl"
-          />
-        </div>
-
-        <div className="mb-3">
-          <label className="text-sm font-medium text-foreground mb-1 block">Password *</label>
-          <Input
-            type="password"
-            placeholder="Create a password"
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-            className="h-10 rounded-xl"
-            minLength={6}
-          />
-          <p className="mt-1 text-xs text-muted-foreground">Use this with email or mobile number to sign in later.</p>
-        </div>
-
         {/* Role */}
         <label className="text-sm font-medium text-foreground mb-1 block">Account type *</label>
-        <div className="grid grid-cols-3 gap-2 mb-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3">
           {roleCards.map((role) => {
             const Icon = role.icon;
             const isActive = selectedRole === role.id;

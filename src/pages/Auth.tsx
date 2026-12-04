@@ -1,4 +1,4 @@
-import { Home, LockKeyhole, Mail, Search, Bookmark, MessageCircle, MapPin } from 'lucide-react';
+import { Home, LockKeyhole, Mail, Bookmark, MessageCircle, MapPin } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,10 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import homingoLogo from '@/assets/homingo-logo.png';
+
+const EMAIL_SIGNUP_EMAIL_KEY = 'homingo_email_signup_email';
+const EMAIL_SIGNUP_STARTED_AT_KEY = 'homingo_email_signup_started_at';
+const SIGNUP_PREFILL_EMAIL_KEY = 'homingo_signup_prefill_email';
 
 const FEATURES = [
   { icon: MapPin, text: 'Search by neighborhood' },
@@ -34,7 +38,8 @@ const Auth = () => {
   const [submitting, setSubmitting] = useState(false);
   const [resendingConfirmation, setResendingConfirmation] = useState(false);
   const [showResendConfirmation, setShowResendConfirmation] = useState(false);
-  const [email, setEmail] = useState('');
+  const [showSignUpHint, setShowSignUpHint] = useState(false);
+  const [email, setEmail] = useState(() => sessionStorage.getItem(SIGNUP_PREFILL_EMAIL_KEY) || '');
   const [password, setPassword] = useState('');
 
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>(() => {
@@ -58,6 +63,17 @@ const Auth = () => {
       navigate('/auth/callback', { replace: true });
     }
   }, [user, loading, navigate, searchParams, mode]);
+
+  const openSignUp = () => {
+    const normalizedEmail = email.trim().toLowerCase();
+    sessionStorage.setItem(SIGNUP_PREFILL_EMAIL_KEY, normalizedEmail);
+    setEmail(normalizedEmail);
+    setPassword('');
+    setShowResendConfirmation(false);
+    setShowSignUpHint(false);
+    setMode('sign-up');
+    navigate('/auth?mode=signup', { replace: true });
+  };
 
   const handleGoogleAuth = async () => {
     setSubmitting(true);
@@ -83,6 +99,7 @@ const Auth = () => {
 
   const handlePasswordAuth = async () => {
     setShowResendConfirmation(false);
+    setShowSignUpHint(false);
 
     if (password.length < 6) {
       toast({ title: 'Password must have at least 6 characters', variant: 'destructive' });
@@ -96,26 +113,64 @@ const Auth = () => {
       }
 
       if (mode === 'sign-up') {
+        const normalizedEmail = email.trim().toLowerCase();
         const { error } = await supabase.auth.signUp({
-          email: email.trim(),
+          email: normalizedEmail,
           password,
-          options: { emailRedirectTo: getAuthCallbackUrl() },
+          options: {
+            emailRedirectTo: getAuthCallbackUrl(),
+            data: { profile_setup_required: true },
+          },
         });
         if (error) throw error;
-        toast({ title: 'Account created', description: 'Check your email to confirm the account.' });
+
+        localStorage.setItem(EMAIL_SIGNUP_EMAIL_KEY, normalizedEmail);
+        localStorage.setItem(EMAIL_SIGNUP_STARTED_AT_KEY, String(Date.now()));
+        sessionStorage.removeItem(SIGNUP_PREFILL_EMAIL_KEY);
+        toast({
+          title: 'Check your email',
+          description: "If this email can be registered, we'll send a confirmation link.",
+        });
       } else {
         const { error } = await signIn(email.trim(), password);
         if (error) throw error;
       }
     } catch (error: unknown) {
-      if (mode === 'sign-in' && error instanceof Error && /email not confirmed/i.test(error.message)) {
+      const errorMessage = getErrorMessage(error, 'Please check your details and try again.');
+      const errorCode = typeof error === 'object' && error !== null &&
+        'code' in error && typeof error.code === 'string'
+        ? error.code
+        : '';
+      const isInvalidCredentials = mode === 'sign-in' &&
+        (errorCode === 'invalid_credentials' ||
+          /incorrect email or password|invalid login credentials/i.test(errorMessage.trim()));
+
+      if (isInvalidCredentials) {
+        setShowSignUpHint(true);
+        return;
+      }
+
+      if (mode === 'sign-in' && errorCode === 'email_not_confirmed') {
         setShowResendConfirmation(true);
+        toast({
+          title: 'Verify your email',
+          description: 'Please use the confirmation link we sent to your email before signing in.',
+        });
+        return;
       }
 
       toast({
-        title: mode === 'sign-up' ? 'Sign-up failed' : 'Sign-in failed',
-        description: getErrorMessage(error, 'Please check your details and try again.'),
-        variant: 'destructive',
+        title: errorCode === 'network_error'
+          ? 'Connection problem'
+          : errorCode === 'locked'
+            ? 'Sign-in temporarily locked'
+            : mode === 'sign-up'
+              ? 'Sign-up failed'
+              : 'Sign-in unavailable',
+        description: errorMessage,
+        variant: errorCode === 'network_error' || errorCode === 'server_error'
+          ? 'destructive'
+          : undefined,
       });
     } finally {
       setSubmitting(false);
@@ -241,6 +296,10 @@ const Auth = () => {
                       onChange={(event) => {
                         setEmail(event.target.value);
                         setShowResendConfirmation(false);
+                        setShowSignUpHint(false);
+                        if (mode === 'sign-up') {
+                          sessionStorage.setItem(SIGNUP_PREFILL_EMAIL_KEY, event.target.value);
+                        }
                       }}
                       className="pl-10"
                     />
@@ -257,6 +316,7 @@ const Auth = () => {
                       placeholder="Enter your password"
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
+                      onFocus={() => setShowSignUpHint(false)}
                       className="pl-10"
                       onKeyDown={(event) => event.key === 'Enter' && handlePasswordAuth()}
                     />
@@ -267,6 +327,23 @@ const Auth = () => {
                     ? (mode === 'sign-up' ? 'Creating account...' : 'Signing in...')
                     : (mode === 'sign-up' ? 'Create account' : 'Sign in')}
                 </Button>
+                {showSignUpHint && mode === 'sign-in' && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-center">
+                    <p className="text-sm font-medium text-emerald-900">
+                      Don't have an account yet?
+                    </p>
+                    <p className="mt-1 text-xs text-emerald-800">
+                      Create your Homingo account to continue.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={openSignUp}
+                      className="mt-2 text-sm font-bold text-emerald-800 hover:underline"
+                    >
+                      Sign up
+                    </button>
+                  </div>
+                )}
                 {showResendConfirmation && mode === 'sign-in' && (
                   <button
                     type="button"
@@ -285,8 +362,14 @@ const Auth = () => {
                   type="button"
                   onClick={() => {
                     const nextMode = mode === 'sign-in' ? 'sign-up' : 'sign-in';
+                    if (nextMode === 'sign-up') {
+                      sessionStorage.setItem(SIGNUP_PREFILL_EMAIL_KEY, email.trim().toLowerCase());
+                    } else {
+                      sessionStorage.removeItem(SIGNUP_PREFILL_EMAIL_KEY);
+                    }
                     setMode(nextMode);
                     setShowResendConfirmation(false);
+                    setShowSignUpHint(false);
                     navigate(nextMode === 'sign-up' ? '/auth?mode=signup' : '/auth', { replace: true });
                   }}
                   className="font-semibold text-primary hover:underline"

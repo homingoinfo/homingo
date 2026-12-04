@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Loader2, RefreshCw, Megaphone, Plus, Trash2, Eye, EyeOff, ExternalLink, Image } from 'lucide-react';
 import ExportDropdown from '@/components/admin/ExportDropdown';
-import { adminExportConfigs } from '@/lib/adminExport';
+import { adminExportConfigs } from '@/lib/adminExportConfig';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';

@@ -6,7 +6,7 @@ import {
   EyeOff, CheckCircle, XCircle, Send, TrendingUp, Activity, FileText,
   CreditCard, Megaphone, Download, CheckSquare, Edit, Plus, Image as ImageIcon, UserPlus, Reply, Bot, X, Mail
 } from 'lucide-react';
-import { exportToCSV, adminExportConfigs, exportMultiSheetXLSX } from '@/lib/adminExport';
+import { adminExportConfigs } from '@/lib/adminExportConfig';
 import ExportDropdown from '@/components/admin/ExportDropdown';
 import AdminPayments from '@/components/admin/AdminPayments';
 
@@ -16,6 +16,7 @@ import AdminFeaturedProperties from '@/components/admin/AdminFeaturedProperties'
 import AdminAIConversations from '@/components/admin/AdminAIConversations';
 import AdminPromotions from '@/components/admin/AdminPromotions';
 import AdminPropertyFeedback from '@/components/admin/AdminPropertyFeedback';
+import AdminPropertyAlerts from '@/components/admin/AdminPropertyAlerts';
 import AdminEmailSubscribers from '@/components/admin/AdminEmailSubscribers';
 import { useNavigate } from 'react-router-dom';
 import { isAdminEmail } from '@/lib/admin';
@@ -321,8 +322,19 @@ const AdminDashboard = () => {
         supabase.from('user_trust').select('user_id, trust_level, is_suspended, total_posts, total_reports_received'),
       ]);
       if (profilesResult.error) throw profilesResult.error;
-      if (rolesResult.error) throw rolesResult.error;
-      if (trustsResult.error) throw trustsResult.error;
+      const rolesTableMissing = rolesResult.error?.code === 'PGRST205' || rolesResult.error?.code === '42P01';
+      const trustTableMissing = trustsResult.error?.code === 'PGRST205' || trustsResult.error?.code === '42P01';
+      if (rolesResult.error && !rolesTableMissing) throw rolesResult.error;
+      if (trustsResult.error && !trustTableMissing) throw trustsResult.error;
+
+      if (rolesTableMissing || trustTableMissing) {
+        console.warn('User role/trust metadata is unavailable; displaying profiles with default metadata.');
+        toast({
+          title: 'Some user details are unavailable',
+          description: 'Users are shown, but role and trust information requires the missing metadata tables.',
+          variant: 'destructive',
+        });
+      }
 
       const roleMap = new Map((rolesResult.data || []).map(r => [r.user_id, r.role]));
       const trustMap = new Map((trustsResult.data || []).map(t => [t.user_id, t]));
@@ -1012,6 +1024,10 @@ const AdminDashboard = () => {
   };
 
   const handleGrantAdmin = async () => {
+    if (!isAdminEmail(user?.email)) {
+      toast({ title: 'Only the primary admin can grant admin access', variant: 'destructive' });
+      return;
+    }
     if (!grantAdminEmail.trim()) {
       toast({ title: 'Enter the user email', variant: 'destructive' });
       return;
@@ -1022,19 +1038,26 @@ const AdminDashboard = () => {
     }
     setGrantingAdmin(true);
     try {
-      const { data, error } = await supabase.functions.invoke('grant-admin-role', {
-        body: { email: grantAdminEmail.trim() },
+      const email = grantAdminEmail.trim().toLowerCase();
+      const { error } = await supabase.rpc('request_admin_access', {
+        _email: email,
       });
       if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-      toast({ title: 'Admin access granted!', description: data.message });
+      toast({
+        title: 'Invitation sent',
+        description: `${email} must accept the invitation before admin access is enabled.`,
+      });
       setGrantAdminEmail('');
-      fetchUsers();
-      fetchAdminCount();
-    } catch (err: any) {
-      toast({ title: 'Error', description: err.message, variant: 'destructive' });
+    } catch (error: unknown) {
+      console.error('Failed to send admin invitation:', error);
+      toast({
+        title: 'Could not send admin invitation',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setGrantingAdmin(false);
     }
-    setGrantingAdmin(false);
   };
 
   // Helpers
@@ -1249,6 +1272,7 @@ const AdminDashboard = () => {
               <TabsTrigger value="users" className="gap-1.5 text-xs md:text-sm"><Users className="w-4 h-4" /> Users</TabsTrigger>
               <TabsTrigger value="content" className="gap-1.5 text-xs md:text-sm"><Building2 className="w-4 h-4" /> Content</TabsTrigger>
               <TabsTrigger value="community" className="gap-1.5 text-xs md:text-sm"><MessageSquare className="w-4 h-4" /> Community</TabsTrigger>
+              <TabsTrigger value="property-alerts" className="gap-1.5 text-xs md:text-sm"><Bell className="w-4 h-4" /> Alerts</TabsTrigger>
               <TabsTrigger value="subscribers" className="gap-1.5 text-xs md:text-sm"><Mail className="w-4 h-4" /> Email list</TabsTrigger>
               <TabsTrigger value="payments" className="gap-1.5 text-xs md:text-sm"><CreditCard className="w-4 h-4" /> Payments</TabsTrigger>
               
@@ -1441,40 +1465,41 @@ const AdminDashboard = () => {
               </CardContent>
             </Card>
 
-            {/* Grant Admin Access Card */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2"><Shield className="w-5 h-5" /> Grant Admin Access</CardTitle>
-                <CardDescription>Enter the user's registered email to grant admin privileges (max 5 admins: {adminCount}/5). No password needed.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {adminCount >= 5 ? (
-                  <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm font-medium">
-                    Maximum 5 admins reached. Remove an existing admin before adding a new one.
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex gap-3 items-end">
-                      <div className="flex-1">
-                        <Label>User Email</Label>
-                        <Input
-                          type="email"
-                          placeholder="user@example.com"
-                          value={grantAdminEmail}
-                          onChange={e => setGrantAdminEmail(e.target.value)}
-                          onKeyDown={e => { if (e.key === 'Enter') handleGrantAdmin(); }}
-                        />
-                      </div>
-                      <Button onClick={handleGrantAdmin} disabled={grantingAdmin} className="gap-2">
-                        {grantingAdmin ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
-                        Grant Admin
-                      </Button>
+            {isAdminEmail(user?.email) && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2"><Shield className="w-5 h-5" /> Invite Admin</CardTitle>
+                  <CardDescription>Only the primary admin can invite admins (maximum 5 admins: {adminCount}/5).</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {adminCount >= 5 ? (
+                    <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm font-medium">
+                      Maximum 5 admins reached. Remove an existing admin before adding a new one.
                     </div>
-                    <p className="text-xs text-muted-foreground">The user must have signed up already. Their role will be changed to admin.</p>
-                  </>
-                )}
-              </CardContent>
-            </Card>
+                  ) : (
+                    <>
+                      <div className="flex gap-3 items-end">
+                        <div className="flex-1">
+                          <Label>User Email</Label>
+                          <Input
+                            type="email"
+                            placeholder="user@example.com"
+                            value={grantAdminEmail}
+                            onChange={e => setGrantAdminEmail(e.target.value)}
+                            onKeyDown={e => { if (e.key === 'Enter') handleGrantAdmin(); }}
+                          />
+                        </div>
+                        <Button onClick={handleGrantAdmin} disabled={grantingAdmin} className="gap-2">
+                          {grantingAdmin ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
+                          Send Invitation
+                        </Button>
+                      </div>
+                      <p className="text-xs text-muted-foreground">The user must have signed up already and accept the invitation from Notifications before their role changes.</p>
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+            )}
 
           </TabsContent>
           <TabsContent value="content" className="space-y-6">
@@ -1697,6 +1722,9 @@ const AdminDashboard = () => {
           </TabsContent>
           <TabsContent value="community">
             <AdminPropertyFeedback />
+          </TabsContent>
+          <TabsContent value="property-alerts">
+            <AdminPropertyAlerts />
           </TabsContent>
           <TabsContent value="subscribers">
             <AdminEmailSubscribers />
@@ -2448,13 +2476,30 @@ const AdminDashboard = () => {
           <div className="flex justify-between items-center">
             <h2 className="text-xl font-bold">Referrals & Withdrawals</h2>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" className="gap-1" onClick={() => exportMultiSheetXLSX([
-                { name: 'Withdrawals', data: withdrawals, columns: adminExportConfigs.withdrawals },
-                { name: 'User Coins', data: userCoins, columns: adminExportConfigs.userCoins },
-                { name: 'Referral Codes', data: referralCodes, columns: adminExportConfigs.referralCodes },
-                { name: 'Referrals', data: referrals, columns: adminExportConfigs.referrals },
-                { name: 'Scratch Cards', data: scratchCards, columns: adminExportConfigs.scratchCards },
-              ], 'referrals_all')}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1"
+                onClick={async () => {
+                  try {
+                    const { exportMultiSheetXLSX } = await import('@/lib/adminExport');
+                    exportMultiSheetXLSX([
+                      { name: 'Withdrawals', data: withdrawals, columns: adminExportConfigs.withdrawals },
+                      { name: 'User Coins', data: userCoins, columns: adminExportConfigs.userCoins },
+                      { name: 'Referral Codes', data: referralCodes, columns: adminExportConfigs.referralCodes },
+                      { name: 'Referrals', data: referrals, columns: adminExportConfigs.referrals },
+                      { name: 'Scratch Cards', data: scratchCards, columns: adminExportConfigs.scratchCards },
+                    ], 'referrals_all');
+                  } catch (error) {
+                    console.error('Failed to prepare admin referral export:', error);
+                    toast({
+                      title: 'Export failed',
+                      description: error instanceof Error ? error.message : 'Please try again.',
+                      variant: 'destructive',
+                    });
+                  }
+                }}
+              >
                 <Download className="w-4 h-4" /> Export All
               </Button>
               <Button variant="outline" size="sm" onClick={fetchReferralData} disabled={refWithdrawLoading}>

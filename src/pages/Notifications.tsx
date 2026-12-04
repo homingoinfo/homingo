@@ -89,7 +89,10 @@ const getNotificationIcon = (notification: Notification) => {
     case 'property_updates':
       return House;
     default:
-      return notification.data?.type === 'user_reply' || notification.data?.type === 'admin_reply'
+      return notification.data?.type === 'admin_access_invitation'
+        || notification.data?.type === 'admin_access_invitation_response'
+        ? Shield
+        : notification.data?.type === 'user_reply' || notification.data?.type === 'admin_reply'
         ? MessageSquare
         : notification.title.toLowerCase().includes('account')
           ? Shield
@@ -116,6 +119,7 @@ const Notifications = () => {
   const [isDeletingSelected, setIsDeletingSelected] = useState(false);
   const [isClearingAll, setIsClearingAll] = useState(false);
   const [respondingToRequestId, setRespondingToRequestId] = useState<string | null>(null);
+  const [respondingToInvitationId, setRespondingToInvitationId] = useState<string | null>(null);
   const touchStartX = useRef<number | null>(null);
 
   const fetchPropertyPreviews = useCallback(async (propertyIds: string[]) => {
@@ -399,6 +403,43 @@ const Notifications = () => {
       });
     } finally {
       setRespondingToRequestId(null);
+    }
+  };
+
+  const respondToAdminInvitation = async (
+    notification: Notification,
+    decision: 'accepted' | 'declined'
+  ) => {
+    const invitationId = notification.data?.invitation_id;
+    if (!user || typeof invitationId !== 'string') return;
+
+    setRespondingToInvitationId(invitationId);
+    try {
+      const { error } = await supabase.rpc('respond_to_admin_access_invitation', {
+        _invitation_id: invitationId,
+        _decision: decision,
+      });
+      if (error) throw new Error(error.message);
+
+      const updatedData = { ...notification.data, status: decision };
+      setNotifications(previous => previous.map(item => item.id === notification.id
+        ? { ...item, data: updatedData, is_read: true }
+        : item));
+      toast({
+        title: decision === 'accepted' ? 'Admin invitation accepted' : 'Admin invitation declined',
+        description: decision === 'accepted'
+          ? 'Admin access is now enabled for your account.'
+          : 'The primary admin has been notified.',
+      });
+    } catch (error) {
+      console.error('Failed to respond to admin invitation:', error);
+      toast({
+        title: 'Could not update invitation',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setRespondingToInvitationId(null);
     }
   };
 
@@ -781,6 +822,36 @@ const Notifications = () => {
                           </Button>
                         </>
                       )}
+                      {n.data?.type === 'admin_access_invitation' &&
+                        n.data?.status === 'pending' &&
+                        typeof n.data?.invitation_id === 'string' && (
+                        <>
+                          <Button
+                            variant="default"
+                            size="sm"
+                            className="h-7 text-xs"
+                            disabled={respondingToInvitationId === n.data.invitation_id}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void respondToAdminInvitation(n, 'accepted');
+                            }}
+                          >
+                            Accept
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs"
+                            disabled={respondingToInvitationId === n.data.invitation_id}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void respondToAdminInvitation(n, 'declined');
+                            }}
+                          >
+                            Decline
+                          </Button>
+                        </>
+                      )}
                       {!n.is_read && (
                         <Button
                           variant="ghost"
@@ -795,6 +866,8 @@ const Notifications = () => {
                         </Button>
                       )}
                       {!String(n.data?.type || '').startsWith('property_visit_request')
+                        && n.data?.type !== 'admin_access_invitation'
+                        && n.data?.type !== 'admin_access_invitation_response'
                         && n.data?.type !== 'property_alert_match'
                         && n.data?.type !== 'bargain_request'
                         && n.data?.type !== 'message' && (

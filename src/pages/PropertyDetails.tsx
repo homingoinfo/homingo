@@ -110,6 +110,7 @@ const PropertyDetails = () => {
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [isSendingVisitRequest, setIsSendingVisitRequest] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
+  const [isRequestingOwnerPhone, setIsRequestingOwnerPhone] = useState(false);
   const [showVideoModal, setShowVideoModal] = useState(false);
   const [showChatModal, setShowChatModal] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -240,7 +241,7 @@ const PropertyDetails = () => {
   useEffect(() => {
     const fetchUserRole = async () => {
       if (!user) return;
-      const { data } = await (supabase as any).rpc('get_user_role', { _user_id: user.id });
+      const { data } = await supabase.rpc('get_user_role', { _user_id: user.id });
       if (data) setUserRole(data);
     };
     fetchUserRole();
@@ -253,12 +254,17 @@ const PropertyDetails = () => {
       
       const { data: profile } = await supabase
         .from('profiles')
-        .select('name, avatar_url, phone, verified')
+        .select('name, avatar_url, phone, phone_verified')
         .eq('user_id', propertyOwnerId)
         .maybeSingle();
       
       if (profile) {
-        setOwnerProfile(profile);
+        setOwnerProfile({
+          name: profile.name,
+          avatar_url: profile.avatar_url,
+          phone: profile.phone,
+          verified: profile.phone_verified,
+        });
       }
     };
     
@@ -577,9 +583,11 @@ const PropertyDetails = () => {
       .single();
 
     if (error) {
+      console.error('Failed to send property message:', error);
+      setNewMessage((current) => current || messageContent);
       toast({
-        title: 'Error',
-        description: 'Failed to send message',
+        title: 'Failed to send message',
+        description: error.message || 'Please try again.',
         variant: 'destructive',
       });
       setChatMessages((prev) => prev.filter((m) => m.id !== tempId));
@@ -618,11 +626,60 @@ const PropertyDetails = () => {
     if (owner.phone) {
       window.open(`tel:${owner.phone}`, '_self');
     } else {
+      setShowContactModal(true);
+    }
+  };
+
+  const handleRequestOwnerPhone = async () => {
+    if (!user || !propertyOwnerId || !id || propertyOwnerId === user.id) return;
+
+    setIsRequestingOwnerPhone(true);
+    try {
+      const requestMessage = `Could you please share your phone number for "${property.title}"?`;
+      const recentRequestCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const { data: existingRequest, error: lookupError } = await supabase
+        .from('messages')
+        .select('id')
+        .eq('sender_id', user.id)
+        .eq('receiver_id', propertyOwnerId)
+        .eq('property_id', id)
+        .eq('content', requestMessage)
+        .gte('created_at', recentRequestCutoff)
+        .limit(1)
+        .maybeSingle();
+      if (lookupError) throw lookupError;
+
+      if (existingRequest) {
+        toast({
+          title: 'Request already sent',
+          description: 'You can follow up with the owner in messages.',
+        });
+      } else {
+        const { error } = await supabase.from('messages').insert({
+          sender_id: user.id,
+          receiver_id: propertyOwnerId,
+          property_id: id,
+          content: requestMessage,
+        });
+        if (error) throw error;
+
+        toast({
+          title: 'Phone number requested',
+          description: 'The owner was notified. You can continue the conversation in messages.',
+        });
+      }
+
+      setShowContactModal(false);
+      setShowChatModal(true);
+    } catch (error) {
+      console.error('Failed to request the property owner phone number:', error);
       toast({
-        title: 'No phone number',
-        description: 'Owner has not provided a phone number',
+        title: 'Could not send request',
+        description: error instanceof Error ? error.message : 'Please try again.',
         variant: 'destructive',
       });
+    } finally {
+      setIsRequestingOwnerPhone(false);
     }
   };
 
@@ -1267,7 +1324,7 @@ const PropertyDetails = () => {
                 <MessageCircle className="w-6 h-6 text-primary" />
                 <div>
                   <p className="text-sm text-muted-foreground">Contact</p>
-                  <p className="font-semibold text-sm">No phone number available. Use messaging to contact the owner.</p>
+                  <p className="font-semibold text-sm">No phone number is listed. You can request it from the owner.</p>
                 </div>
               </div>
             )}
@@ -1276,6 +1333,16 @@ const PropertyDetails = () => {
                 <Button onClick={handleCall} variant="outline" className="gap-2">
                   <Phone className="w-4 h-4" />
                   Call Now
+                </Button>
+              )}
+              {!owner.phone && (
+                <Button
+                  onClick={handleRequestOwnerPhone}
+                  disabled={isRequestingOwnerPhone}
+                  className="gap-2 col-span-2"
+                >
+                  <Phone className="w-4 h-4" />
+                  {isRequestingOwnerPhone ? 'Sending request...' : 'Request phone number'}
                 </Button>
               )}
               <Button onClick={handleMessage} className={`gap-2 ${!owner.phone ? 'col-span-2' : ''}`}>

@@ -14,6 +14,7 @@ $$;
 CREATE TABLE IF NOT EXISTS public.properties (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  contact_number text,
   title text NOT NULL,
   property_type text NOT NULL,
   furnishing text,
@@ -57,6 +58,7 @@ CREATE TABLE IF NOT EXISTS public.properties (
 ALTER TABLE public.properties
   ADD COLUMN IF NOT EXISTS id uuid NOT NULL DEFAULT gen_random_uuid(),
   ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS contact_number text,
   ADD COLUMN IF NOT EXISTS title text,
   ADD COLUMN IF NOT EXISTS property_type text,
   ADD COLUMN IF NOT EXISTS furnishing text,
@@ -88,6 +90,9 @@ ALTER TABLE public.properties
   ADD COLUMN IF NOT EXISTS views_count integer NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
   ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
+ALTER TABLE public.properties
+  ALTER COLUMN contact_number DROP NOT NULL;
 
 DO $$
 BEGIN

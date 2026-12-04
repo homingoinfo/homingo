@@ -23,18 +23,31 @@ Deno.serve(async (req) => {
   try {
     const { email, mode = "sign-in" } = await req.json();
 
-    if (!email) {
+    if (
+      typeof email !== "string" ||
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
+      !["sign-in", "sign-up"].includes(mode)
+    ) {
       return new Response(
-        JSON.stringify({ error: "Email is required" }),
+        JSON.stringify({ error: "Enter a valid email address and sign-in mode." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    const normalizedEmail = String(email).trim().toLowerCase();
-    console.log("Processing OTP request for:", normalizedEmail);
+    const normalizedEmail = email.trim().toLowerCase();
+    console.log("Processing email OTP request");
 
     // Generate 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const randomBytes = new Uint32Array(1);
+    const otpRange = 900000;
+    const maxRandomValue = Math.floor(0x100000000 / otpRange) * otpRange;
+    let randomValue: number;
+    do {
+      crypto.getRandomValues(randomBytes);
+      randomValue = randomBytes[0];
+    } while (randomValue >= maxRandomValue);
+    const otp = String(100000 + (randomValue % otpRange));
     
     // Set expiry to 5 minutes from now
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
@@ -80,7 +93,7 @@ Deno.serve(async (req) => {
       );
     }
 
-    console.log("OTP generated and stored for:", normalizedEmail);
+    console.log("OTP generated and stored");
 
     // Send email via Resend API (more reliable than SMTP in edge functions)
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
@@ -123,7 +136,7 @@ Deno.serve(async (req) => {
         const resendData = await resendResponse.json();
         
         if (resendResponse.ok) {
-          console.log("Email sent successfully via Resend to:", normalizedEmail);
+          console.log("Email OTP sent successfully via Resend");
           return new Response(
             JSON.stringify({ 
               success: true, 

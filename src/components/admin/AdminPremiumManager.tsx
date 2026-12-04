@@ -14,7 +14,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import ExportDropdown from './ExportDropdown';
-import { adminExportConfigs } from '@/lib/adminExport';
+import { adminExportConfigs } from '@/lib/adminExportConfig';
 
 type PremiumOrder = {
   id: string;

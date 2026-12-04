@@ -74,7 +74,6 @@ serve(async (req) => {
         );
       }
       userId = userExists.id;
-      console.log("Existing user found:", userId);
     } else {
       if (mode !== "sign-up") {
         return new Response(
@@ -100,7 +99,6 @@ serve(async (req) => {
       
       userId = newUser.user.id;
       isNewUser = true;
-      console.log("New user created:", userId);
     }
 
     const { data: sessionData, error: sessionError } = await supabase.auth.admin.generateLink({
@@ -142,7 +140,7 @@ serve(async (req) => {
       );
     }
 
-    console.log("OTP verified successfully for:", normalizedEmail);
+    console.log("Email OTP verified successfully");
 
     return new Response(
       JSON.stringify({ 

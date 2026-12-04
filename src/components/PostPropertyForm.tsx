@@ -170,6 +170,54 @@ const normalizeCity = (cityName: string) => {
   return indianCities.find((city) => city.toLowerCase() === normalized) || aliases[normalized] || cityName;
 };
 
+const resolveArea = (
+  address: Record<string, string>,
+  fullAddress: string,
+  city: string,
+  areaCandidate: string
+) => {
+  const broaderLocations = new Set([
+    ...indianCities,
+    city,
+    address.city,
+    address.town,
+    address.state_district,
+    address.county,
+    address.district,
+    address.state,
+    address.country,
+  ].filter(Boolean).map((part) => normalizeCity(part).trim().toLowerCase()));
+  const isSpecificLocation = (part: string) => {
+    const normalized = normalizeCity(part).trim().toLowerCase();
+    return normalized.length > 0 &&
+      !broaderLocations.has(normalized) &&
+      !/^\d{5,6}$/.test(normalized);
+  };
+  const specificAddressParts = [
+    areaCandidate,
+    address.suburb,
+    address.neighbourhood,
+    address.locality,
+    address.quarter,
+    address.city_district,
+    address.residential,
+    address.hamlet,
+    address.village,
+    address.road,
+    address.pedestrian,
+    address.footway,
+    address.amenity,
+    address.building,
+  ];
+  const structuredArea = specificAddressParts.find((part) => part && isSpecificLocation(part));
+  if (structuredArea) return structuredArea.trim();
+
+  return fullAddress
+    .split(',')
+    .map((part) => part.trim())
+    .find(isSpecificLocation) || '';
+};
+
 type ReverseGeocodedLocation = {
   city: string;
   area: string;
@@ -200,14 +248,16 @@ const reverseGeocodeLocation = async (latitude: number, longitude: number): Prom
     if (!result.address) throw new Error('OpenStreetMap returned no address details.');
 
     const address = result.address;
-    const city = address.city || address.town || address.village || address.state_district || '';
-    const area = address.suburb || address.neighbourhood || address.locality ||
+    const city = address.city || address.town || address.state_district || address.county || '';
+    const areaCandidate = address.suburb || address.neighbourhood || address.locality ||
       address.quarter || address.city_district ||
-      address.residential || address.hamlet || address.road || '';
+      address.residential || address.hamlet || address.village || address.road || '';
+    const fullAddress = result.display_name || '';
+    const area = resolveArea(address, fullAddress, city, areaCandidate);
     nominatimLocation = {
       city,
       area,
-      fullAddress: result.display_name || '',
+      fullAddress,
     };
     if (area) return nominatimLocation;
     nominatimErrorMessage = 'No locality or road was returned.';
@@ -234,24 +284,21 @@ const reverseGeocodeLocation = async (latitude: number, longitude: number): Prom
     const place = result.features?.[0]?.properties;
     if (!place) throw new Error('Nearby-location lookup returned no address details.');
 
-    const city = place.city || place.town || place.village || place.district || place.county || '';
-    const area = place.suburb || place.neighbourhood || place.locality ||
-      place.quarter || place.residential || place.street || place.name || city;
-    if (!city && !area) throw new Error('Nearby-location lookup returned no locality or road.');
-
-    const fullAddress = [place.name, place.street, area, city, place.state]
+    const city = place.city || place.town || place.district || place.county || '';
+    const areaCandidate = place.suburb || place.neighbourhood || place.locality ||
+      place.quarter || place.residential || place.street || place.name || '';
+    const fullAddress = [place.name, place.street, areaCandidate, city, place.state]
       .filter((part, index, parts): part is string =>
         typeof part === 'string' && part.trim().length > 0 && parts.indexOf(part) === index
       )
       .join(', ');
+    const area = resolveArea(place, fullAddress, city, areaCandidate);
+    if (!city && !area) throw new Error('Nearby-location lookup returned no locality or road.');
 
     return { city, area, fullAddress };
   } catch (error: unknown) {
     if (nominatimLocation?.city) {
-      return {
-        ...nominatimLocation,
-        area: nominatimLocation.area || nominatimLocation.city,
-      };
+      return nominatimLocation;
     }
     const fallbackMessage = error instanceof Error ? error.message : 'Nearby-location lookup failed.';
     throw new Error(`${nominatimErrorMessage} ${fallbackMessage}`);
@@ -512,7 +559,10 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
   };
 
   const hasDraftContent = Object.entries(formData).some(([key, value]) =>
-    key !== 'isFeatured' && typeof value === 'string' && value.trim().length > 0
+    key !== 'isFeatured' &&
+    key !== 'contactNumber' &&
+    typeof value === 'string' &&
+    value.trim().length > 0
   ) || images.length > 0 || availableDate !== undefined ||
     locationCoordinates !== null || videos.length > 0 || savedVideoPaths.length > 0;
 
@@ -653,6 +703,41 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
   }, [draftId, isOpen]);
 
   useEffect(() => {
+    if (!isOpen || draftId || !user) return;
+    let cancelled = false;
+
+    const loadSavedPhone = async () => {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('phone')
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (cancelled) return;
+      if (error) {
+        console.error('Could not load saved listing contact number:', error);
+        toast({
+          title: 'Could not load saved mobile number',
+          description: 'Enter the contact number for this listing manually.',
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      const contactNumber = normalizeIndianMobileNumber(data?.phone || '');
+      if (!contactNumber) return;
+      setFormData((previous) => previous.contactNumber
+        ? previous
+        : { ...previous, contactNumber });
+    };
+
+    void loadSavedPhone();
+    return () => {
+      cancelled = true;
+    };
+  }, [draftId, isOpen, toast, user]);
+
+  useEffect(() => {
     if (!isOpen || !draftId || !user) return;
     let cancelled = false;
     draftIdRef.current = draftId;
@@ -768,7 +853,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
             city.toLowerCase() === location.city.toLowerCase() ||
             fullAddress.toLowerCase().includes(city.toLowerCase())
           ) || normalizeCity(location.city);
-          const area = location.area || matchedCity || location.city;
+          const area = location.area.trim();
 
           setFormData(previous => ({
             ...previous,
@@ -777,12 +862,15 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
             address: fullAddress || previous.address,
           }));
           clearFieldError('city');
-          clearFieldError('area');
+          if (area) clearFieldError('area');
 
           toast({
-            title: 'Location detected',
-            description: `${area ? `${area}, ` : ''}${matchedCity || location.city}`,
+            title: area ? 'Location detected' : 'Locality not found',
+            description: area
+              ? `${area}, ${matchedCity || location.city}`
+              : `Detected ${matchedCity || location.city || 'your current location'}, but could not identify the exact locality. Enter it manually.`,
             duration: 2500,
+            variant: area ? 'default' : 'destructive',
           });
         } catch (error: unknown) {
           console.error('Geocoding error:', error);
@@ -1490,8 +1578,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Label htmlFor="property-image-upload" className="text-sm font-medium">
-                  Property Images (Max 5)
-                  <span className="ml-1 text-destructive" aria-hidden="true">*</span>
+                  Property Images (Max 5) <span className="text-destructive">*</span>
                 </Label>
                 <span className="flex items-center gap-1 text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full">
                   <Sparkles className="w-3 h-3" />
