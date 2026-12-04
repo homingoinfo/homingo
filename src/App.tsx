@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -7,6 +7,8 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { AuthProvider } from "@/contexts/AuthContext";
 import { SavedPropertiesProvider } from "@/contexts/SavedPropertiesContext";
 import { useAuth } from "@/contexts/AuthContext";
+import { getProfileCompletionStatus } from "@/lib/profileCompletion";
+import { isAdminEmail } from "@/lib/admin";
 
 const Index = lazy(() => import("./pages/Index"));
 const Auth = lazy(() => import("./pages/Auth"));
@@ -40,18 +42,68 @@ const queryClient = new QueryClient();
 const ProfileSetupGuard = ({ children }: { children: ReactNode }) => {
   const { user, loading } = useAuth();
   const location = useLocation();
-  const profileSetupPending = Boolean(user && (
-    user.user_metadata.profile_setup_required === true ||
-    localStorage.getItem("google_setup_required_user_id") === user.id
-  ));
+  const [profileStatus, setProfileStatus] = useState<{ userId: string; pathname: string; completed: boolean } | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
 
-  if (
-    !loading &&
-    profileSetupPending &&
-    location.pathname !== "/choose-role" &&
-    location.pathname !== "/auth/callback"
-  ) {
-    return <Navigate to="/choose-role" replace />;
+  useEffect(() => {
+    if (loading) return;
+    if (!user || isAdminEmail(user.email)) {
+      setProfileStatus(null);
+      setProfileError(null);
+      return;
+    }
+
+    let isCurrent = true;
+    setProfileStatus(null);
+    setProfileError(null);
+    void (async () => {
+      try {
+        const status = await getProfileCompletionStatus(
+          user.id,
+          user.user_metadata.profile_setup_required === true ||
+            localStorage.getItem("google_setup_required_user_id") === user.id,
+        );
+        if (!isCurrent) return;
+        setProfileStatus({ userId: user.id, pathname: location.pathname, completed: status.completed });
+      } catch (error: unknown) {
+        if (!isCurrent) return;
+        setProfileError(error instanceof Error ? error.message : "Could not check your profile status.");
+      }
+    })();
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [loading, user, retryCount, location.pathname]);
+
+  const canContinueProfileSetup = location.pathname === "/choose-role" ||
+    location.pathname === "/auth/callback";
+  const hasCurrentProfileStatus = Boolean(
+    user &&
+    profileStatus?.userId === user.id &&
+    profileStatus.pathname === location.pathname
+  );
+
+  if (!loading && user && !isAdminEmail(user.email)) {
+    if (profileError && !canContinueProfileSetup) {
+      return (
+        <div role="alert" className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
+          <p>Could not check your profile status: {profileError}</p>
+          <button type="button" className="font-semibold text-primary underline" onClick={() => setRetryCount((count) => count + 1)}>
+            Try again
+          </button>
+        </div>
+      );
+    }
+
+    if (!profileError && !hasCurrentProfileStatus && !canContinueProfileSetup) {
+      return <RouteLoading />;
+    }
+
+    if (hasCurrentProfileStatus && !profileStatus?.completed && !canContinueProfileSetup) {
+      return <Navigate to="/choose-role" replace />;
+    }
   }
 
   return children;

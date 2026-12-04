@@ -836,6 +836,7 @@ export type Database = {
           phone: string | null
           phone_verified: boolean | null
           phone_verified_at: string | null
+          profile_completed: boolean
           updated_at: string
           user_id: string
         }
@@ -850,6 +851,7 @@ export type Database = {
           phone?: string | null
           phone_verified?: boolean | null
           phone_verified_at?: string | null
+          profile_completed?: boolean
           updated_at?: string
           user_id: string
         }
@@ -864,6 +866,7 @@ export type Database = {
           phone?: string | null
           phone_verified?: boolean | null
           phone_verified_at?: string | null
+          profile_completed?: boolean
           updated_at?: string
           user_id?: string
         }
