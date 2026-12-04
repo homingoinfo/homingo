@@ -1,11 +1,12 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { SavedPropertiesProvider } from "@/contexts/SavedPropertiesContext";
+import { useAuth } from "@/contexts/AuthContext";
 
 const Index = lazy(() => import("./pages/Index"));
 const Auth = lazy(() => import("./pages/Auth"));
@@ -35,6 +36,26 @@ const Sitemap = lazy(() => import("./pages/Sitemap"));
 const Tools = lazy(() => import("./pages/Tools"));
 
 const queryClient = new QueryClient();
+
+const ProfileSetupGuard = ({ children }: { children: ReactNode }) => {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  const profileSetupPending = Boolean(user && (
+    user.user_metadata.profile_setup_required === true ||
+    localStorage.getItem("google_setup_required_user_id") === user.id
+  ));
+
+  if (
+    !loading &&
+    profileSetupPending &&
+    location.pathname !== "/choose-role" &&
+    location.pathname !== "/auth/callback"
+  ) {
+    return <Navigate to="/choose-role" replace />;
+  }
+
+  return children;
+};
 
 const RouteLoading = () => (
   <div role="status" aria-live="polite" aria-label="Loading page" className="min-h-screen bg-background">
@@ -78,7 +99,8 @@ const App = () => (
         <AuthProvider>
           <SavedPropertiesProvider>
             <Suspense fallback={<RouteLoading />}>
-              <Routes>
+              <ProfileSetupGuard>
+                <Routes>
               <Route path="/" element={<Index />} />
               <Route path="/about" element={<About />} />
               <Route path="/tech" element={<Tech />} />
@@ -106,7 +128,8 @@ const App = () => (
               <Route path="/homingo-premium" element={<TownyPremium />} />
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
               <Route path="*" element={<NotFound />} />
-              </Routes>
+                </Routes>
+              </ProfileSetupGuard>
             </Suspense>
             <Suspense fallback={null}>
               <HomingoAI />

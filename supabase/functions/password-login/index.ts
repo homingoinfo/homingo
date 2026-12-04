@@ -5,6 +5,8 @@ const allowedOrigins = new Set([
   "https://homingo.site",
   "https://www.homingo.site",
   "http://localhost:8080",
+  "http://127.0.0.1:8080",
+  "https://towny-main.vercel.app",
 ]);
 
 const jsonResponse = (req: Request, body: Record<string, unknown>, status = 200) => {

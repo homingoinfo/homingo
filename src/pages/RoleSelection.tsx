@@ -14,6 +14,13 @@ type RoleChoice = 'tenant' | 'agent' | 'broker';
 const EMAIL_SIGNUP_EMAIL_KEY = 'homingo_email_signup_email';
 const EMAIL_SIGNUP_STARTED_AT_KEY = 'homingo_email_signup_started_at';
 const SIGNUP_WINDOW_MS = 5 * 60 * 1000;
+const getProfileDraftKey = (userId: string, field: 'name' | 'phone' | 'role') =>
+  `homingo_profile_setup_${userId}_${field}`;
+const getSignupDraftKey = (email: string, field: 'name' | 'phone' | 'role') =>
+  `homingo_signup_profile_${email}_${field}`;
+
+const isRoleChoice = (value: unknown): value is RoleChoice =>
+  value === 'tenant' || value === 'agent' || value === 'broker';
 
 const getErrorMessage = (error: unknown) => {
   if (typeof error !== 'object' || error === null) return 'Please try again.';
@@ -41,7 +48,7 @@ const getErrorMessage = (error: unknown) => {
 const RoleSelection = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const accountAge = user ? Date.now() - new Date(user.created_at).getTime() : Number.POSITIVE_INFINITY;
   const isNewAccount = Boolean(user && (
     localStorage.getItem('google_setup_required_user_id') === user.id ||
@@ -58,6 +65,7 @@ const RoleSelection = () => {
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
+    if (loading) return;
     if (!user) {
       navigate('/auth', { replace: true });
       return;
@@ -69,16 +77,41 @@ const RoleSelection = () => {
       return;
     }
 
-    // Prefill from Google metadata
     const meta = user.user_metadata || {};
     const fullName = typeof meta.full_name === 'string' ? meta.full_name : '';
     const name = typeof meta.name === 'string' ? meta.name : '';
     const givenName = typeof meta.given_name === 'string' ? meta.given_name : '';
     const familyName = typeof meta.family_name === 'string' ? meta.family_name : '';
     const metaName = fullName || name || [givenName, familyName].filter(Boolean).join(' ');
-    if (metaName) setFullName(prev => prev || metaName);
     const metaPhone = (meta.phone || user.phone || '').replace(/\D/g, '').slice(-10);
-    if (metaPhone) setPhone(prev => prev || metaPhone);
+    const normalizedEmail = user.email?.trim().toLowerCase();
+    const draftName = sessionStorage.getItem(getProfileDraftKey(user.id, 'name'));
+    const draftPhone = sessionStorage.getItem(getProfileDraftKey(user.id, 'phone'));
+    const draftRole = sessionStorage.getItem(getProfileDraftKey(user.id, 'role'));
+    const signupDraftName = normalizedEmail
+      ? localStorage.getItem(getSignupDraftKey(normalizedEmail, 'name'))
+      : null;
+    const signupDraftPhone = normalizedEmail
+      ? localStorage.getItem(getSignupDraftKey(normalizedEmail, 'phone'))
+      : null;
+    const signupDraftRole = normalizedEmail
+      ? localStorage.getItem(getSignupDraftKey(normalizedEmail, 'role'))
+      : null;
+    const preferredRole = isRoleChoice(draftRole)
+      ? draftRole
+      : isRoleChoice(signupDraftRole)
+        ? signupDraftRole
+        : isRoleChoice(meta.account_type)
+        ? meta.account_type
+        : null;
+
+    if (draftName !== null) setFullName(draftName);
+    else if (signupDraftName !== null) setFullName(signupDraftName);
+    else if (metaName) setFullName(prev => prev || metaName);
+    if (draftPhone !== null) setPhone(draftPhone);
+    else if (signupDraftPhone !== null) setPhone(signupDraftPhone.replace(/\D/g, '').slice(-10));
+    else if (metaPhone) setPhone(prev => prev || metaPhone);
+    if (preferredRole) setSelectedRole(preferredRole);
 
     // Skip onboarding for returning users who already completed profile
     (async () => {
@@ -86,7 +119,7 @@ const RoleSelection = () => {
         supabase.from('profiles').select('name, phone').eq('user_id', user.id).maybeSingle(),
         supabase.from('user_roles').select('role').eq('user_id', user.id).maybeSingle(),
       ]);
-      if (role?.role === 'tenant' || role?.role === 'agent' || role?.role === 'broker') {
+      if (!preferredRole && isRoleChoice(role?.role)) {
         setSelectedRole(role.role);
       }
       const profileSetupPending = user.user_metadata.profile_setup_required === true ||
@@ -98,14 +131,14 @@ const RoleSelection = () => {
         return;
       }
       // Prefill from saved profile if present
-      if (profile?.name) {
+      if (draftName === null && signupDraftName === null && !metaName && profile?.name) {
         setFullName(prev => prev || profile.name || '');
       }
-      if (profile?.phone) {
+      if (draftPhone === null && signupDraftPhone === null && !metaPhone && profile?.phone) {
         setPhone(prev => prev || profile.phone!.replace(/\D/g, '').slice(-10));
       }
     })();
-  }, [user, navigate, isNewAccount]);
+  }, [user, loading, navigate, isNewAccount]);
 
   const handleContinue = async () => {
     if (!user) return;
@@ -158,11 +191,26 @@ const RoleSelection = () => {
       if (roleResult.error) throw roleResult.error;
 
       const { error: metadataError } = await supabase.auth.updateUser({
-        data: { ...user.user_metadata, profile_setup_required: false },
+        data: {
+          ...user.user_metadata,
+          full_name: name,
+          phone: normalizedPhone,
+          account_type: selectedRole,
+          profile_setup_required: false,
+        },
       });
       if (metadataError) throw metadataError;
 
       sessionStorage.removeItem('onboarding_role_required');
+      sessionStorage.removeItem(getProfileDraftKey(user.id, 'name'));
+      sessionStorage.removeItem(getProfileDraftKey(user.id, 'phone'));
+      sessionStorage.removeItem(getProfileDraftKey(user.id, 'role'));
+      if (user.email) {
+        const normalizedEmail = user.email.trim().toLowerCase();
+        localStorage.removeItem(getSignupDraftKey(normalizedEmail, 'name'));
+        localStorage.removeItem(getSignupDraftKey(normalizedEmail, 'phone'));
+        localStorage.removeItem(getSignupDraftKey(normalizedEmail, 'role'));
+      }
       localStorage.removeItem('google_setup_required_user_id');
       localStorage.removeItem(EMAIL_SIGNUP_EMAIL_KEY);
       localStorage.removeItem(EMAIL_SIGNUP_STARTED_AT_KEY);
@@ -181,6 +229,14 @@ const RoleSelection = () => {
     { id: 'agent' as RoleChoice, title: 'Agent', description: 'I manage rentals or help clients find a property.', icon: Building2 },
     { id: 'broker' as RoleChoice, title: 'Broker', description: 'I help clients buy, sell, or rent properties.', icon: Building2 },
   ];
+
+  if (loading || !user) {
+    return (
+      <div role="status" aria-live="polite" className="min-h-svh bg-secondary flex items-center justify-center">
+        <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-primary" />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-svh bg-secondary flex items-center justify-center p-3 sm:p-4">
@@ -203,7 +259,10 @@ const RoleSelection = () => {
             placeholder="Your name"
             autoComplete="name"
             value={fullName}
-            onChange={e => setFullName(e.target.value)}
+            onChange={e => {
+              setFullName(e.target.value);
+              sessionStorage.setItem(getProfileDraftKey(user.id, 'name'), e.target.value);
+            }}
             className="h-10 rounded-xl"
           />
         </div>
@@ -219,7 +278,11 @@ const RoleSelection = () => {
               type="tel"
               placeholder="10-digit number"
               value={phone}
-              onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+              onChange={e => {
+                const nextPhone = e.target.value.replace(/\D/g, '').slice(0, 10);
+                setPhone(nextPhone);
+                sessionStorage.setItem(getProfileDraftKey(user.id, 'phone'), nextPhone);
+              }}
               className="h-10 rounded-xl pl-20"
               maxLength={10}
             />
@@ -235,7 +298,20 @@ const RoleSelection = () => {
             return (
               <Card
                 key={role.id}
-                onClick={() => setSelectedRole(role.id)}
+                onClick={() => {
+                  setSelectedRole(role.id);
+                  sessionStorage.setItem(getProfileDraftKey(user.id, 'role'), role.id);
+                }}
+                role="radio"
+                aria-checked={isActive}
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    setSelectedRole(role.id);
+                    sessionStorage.setItem(getProfileDraftKey(user.id, 'role'), role.id);
+                  }
+                }}
                 className={`p-2 sm:p-3 cursor-pointer transition-all text-center border-2 ${
                   isActive ? 'border-[#3b6b4f] bg-[#3b6b4f]/5 ring-1 ring-[#3b6b4f]/20' : 'border-border hover:border-[#3b6b4f]/40'
                 }`}

@@ -1,4 +1,4 @@
-import { Home, LockKeyhole, Mail, Bookmark, MessageCircle, MapPin } from 'lucide-react';
+import { Home, LockKeyhole, Mail, Bookmark, MessageCircle, MapPin, Phone, Users, Building2 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,16 @@ import homingoLogo from '@/assets/homingo-logo.png';
 const EMAIL_SIGNUP_EMAIL_KEY = 'homingo_email_signup_email';
 const EMAIL_SIGNUP_STARTED_AT_KEY = 'homingo_email_signup_started_at';
 const SIGNUP_PREFILL_EMAIL_KEY = 'homingo_signup_prefill_email';
+const getSignupDraftKey = (email: string, field: 'name' | 'phone' | 'role') =>
+  `homingo_signup_profile_${email}_${field}`;
+
+const ACCOUNT_TYPES = [
+  { id: 'tenant', title: 'Tenant', description: 'Looking for a room, flat, or PG to rent.', icon: Users },
+  { id: 'broker', title: 'Broker', description: 'I help clients buy, sell, or rent properties.', icon: Building2 },
+  { id: 'agent', title: 'Agent', description: 'I manage rentals or help clients find a property.', icon: Building2 },
+] as const;
+
+type AccountType = typeof ACCOUNT_TYPES[number]['id'];
 
 const FEATURES = [
   { icon: MapPin, text: 'Search by neighborhood' },
@@ -41,6 +51,9 @@ const Auth = () => {
   const [showSignUpHint, setShowSignUpHint] = useState(false);
   const [email, setEmail] = useState(() => sessionStorage.getItem(SIGNUP_PREFILL_EMAIL_KEY) || '');
   const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [accountType, setAccountType] = useState<AccountType>('tenant');
 
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>(() => {
     const modeParam = searchParams.get('mode');
@@ -60,7 +73,10 @@ const Auth = () => {
       return;
     }
     if (!loading && user) {
-      navigate('/auth/callback', { replace: true });
+      const profileSetupPending =
+        user.user_metadata.profile_setup_required === true ||
+        localStorage.getItem('google_setup_required_user_id') === user.id;
+      navigate(profileSetupPending ? '/choose-role' : '/auth/callback', { replace: true });
     }
   }, [user, loading, navigate, searchParams, mode]);
 
@@ -106,6 +122,16 @@ const Auth = () => {
       return;
     }
 
+    if (mode === 'sign-up' && !fullName.trim()) {
+      toast({ title: 'Please enter your name', variant: 'destructive' });
+      return;
+    }
+
+    if (mode === 'sign-up' && !/^\d{10}$/.test(phone)) {
+      toast({ title: 'Please enter a valid 10-digit mobile number', variant: 'destructive' });
+      return;
+    }
+
     setSubmitting(true);
     try {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
@@ -114,6 +140,9 @@ const Auth = () => {
 
       if (mode === 'sign-up') {
         const normalizedEmail = email.trim().toLowerCase();
+        localStorage.setItem(getSignupDraftKey(normalizedEmail, 'name'), fullName.trim());
+        localStorage.setItem(getSignupDraftKey(normalizedEmail, 'phone'), `+91${phone}`);
+        localStorage.setItem(getSignupDraftKey(normalizedEmail, 'role'), accountType);
         const { error } = await supabase.auth.signUp({
           email: normalizedEmail,
           password,
@@ -283,6 +312,39 @@ const Auth = () => {
               </div>
 
               <div className="space-y-4">
+                {mode === 'sign-up' && (
+                  <>
+                    <div className="space-y-2">
+                      <Label htmlFor="auth-name">Name</Label>
+                      <Input
+                        id="auth-name"
+                        type="text"
+                        autoComplete="name"
+                        placeholder="Your name"
+                        value={fullName}
+                        onChange={(event) => setFullName(event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="auth-phone">Mobile number</Label>
+                      <div className="relative">
+                        <Phone className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                        <span className="absolute left-9 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">+91</span>
+                        <Input
+                          id="auth-phone"
+                          type="tel"
+                          autoComplete="tel-national"
+                          inputMode="numeric"
+                          placeholder="10-digit number"
+                          value={phone}
+                          onChange={(event) => setPhone(event.target.value.replace(/\D/g, '').slice(0, 10))}
+                          maxLength={10}
+                          className="pl-16"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="auth-email">Email address</Label>
                   <div className="relative">
@@ -305,6 +367,41 @@ const Auth = () => {
                     />
                   </div>
                 </div>
+                {mode === 'sign-up' && (
+                  <fieldset className="space-y-2">
+                    <legend className="text-sm font-medium leading-none">Account type</legend>
+                    <div className="grid grid-cols-3 gap-2">
+                      {ACCOUNT_TYPES.map((type) => {
+                        const Icon = type.icon;
+                        const selected = accountType === type.id;
+                        return (
+                          <label
+                            key={type.id}
+                            className={`cursor-pointer rounded-lg border p-2 text-center transition-colors ${
+                              selected
+                                ? 'border-primary bg-primary/5 ring-1 ring-primary/20'
+                                : 'border-border hover:border-primary/40'
+                            }`}
+                          >
+                            <input
+                              className="sr-only"
+                              type="radio"
+                              name="signup-account-type"
+                              value={type.id}
+                              checked={selected}
+                              onChange={() => setAccountType(type.id)}
+                            />
+                            <Icon className="mx-auto mb-1 h-5 w-5 text-primary" aria-hidden="true" />
+                            <span className="block text-xs font-semibold">{type.title}</span>
+                            <span className="mt-1 hidden text-[10px] leading-tight text-muted-foreground sm:block">
+                              {type.description}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="auth-password">Password</Label>
                   <div className="relative">
@@ -330,10 +427,10 @@ const Auth = () => {
                 {showSignUpHint && mode === 'sign-in' && (
                   <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-center">
                     <p className="text-sm font-medium text-emerald-900">
-                      Don't have an account yet?
+                      We couldn't sign you in.
                     </p>
                     <p className="mt-1 text-xs text-emerald-800">
-                      Create your Homingo account to continue.
+                      If you're new to Homingo, sign up to create an account.
                     </p>
                     <button
                       type="button"
