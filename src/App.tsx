@@ -50,6 +50,41 @@ const AnalyticsRouteTracker = () => {
   const previousPagePath = useRef<string | null>(null);
 
   useEffect(() => {
+    const canonicalPath = pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
+    const canonicalUrl = `https://www.homingo.site${canonicalPath}`;
+    let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonicalLink) {
+      canonicalLink = document.createElement('link');
+      canonicalLink.rel = 'canonical';
+      document.head.appendChild(canonicalLink);
+    }
+    canonicalLink.href = canonicalUrl;
+
+    const privateRoutes = [
+      '/auth',
+      '/choose-role',
+      '/messages',
+      '/notifications',
+      '/saved',
+      '/profile',
+      '/my-ads',
+      '/admin',
+      '/referrals',
+      '/coins',
+    ];
+    const isPrivateRoute = privateRoutes.some((route) => pathname === route || pathname.startsWith(`${route}/`));
+    const robotsMeta = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (isPrivateRoute) {
+      const meta = robotsMeta ?? document.createElement('meta');
+      meta.name = 'robots';
+      meta.content = 'noindex, nofollow';
+      if (!robotsMeta) document.head.appendChild(meta);
+    } else {
+      robotsMeta?.remove();
+    }
+  }, [pathname]);
+
+  useEffect(() => {
     if (previousPagePath.current === pathname) return;
 
     previousPagePath.current = pathname;
