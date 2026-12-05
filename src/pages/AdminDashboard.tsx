@@ -32,6 +32,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import Header from '@/components/Header';
@@ -143,6 +153,8 @@ const AdminDashboard = () => {
   const [usersLoading, setUsersLoading] = useState(false);
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('all');
+  const [deletingUser, setDeletingUser] = useState<UserWithRole | null>(null);
+  const [userDeleteLoading, setUserDeleteLoading] = useState(false);
 
   // User edit modal
   const [editingUser, setEditingUser] = useState<UserWithRole | null>(null);
@@ -631,6 +643,44 @@ const AdminDashboard = () => {
       fetchUsers();
     } catch (err: any) {
       toast({ title: 'Error', description: err.message, variant: 'destructive' });
+    }
+  };
+
+  const handleDeleteUser = async () => {
+    if (!deletingUser) return;
+
+    setUserDeleteLoading(true);
+    try {
+      const { error } = await supabase.functions.invoke('admin-delete-user', {
+        body: { targetUserId: deletingUser.user_id },
+      });
+      if (error) {
+        const context = 'context' in error ? error.context : null;
+        if (context instanceof Response) {
+          const responseBody: unknown = await context.json();
+          if (typeof responseBody === 'object' && responseBody !== null && 'error' in responseBody && typeof responseBody.error === 'string') {
+            throw new Error(responseBody.error);
+          }
+        }
+        throw error;
+      }
+
+      toast({
+        title: 'User account deleted',
+        description: `${deletingUser.name || 'The user'} and their profile have been permanently removed.`,
+      });
+      setUsers(currentUsers => currentUsers.filter(currentUser => currentUser.user_id !== deletingUser.user_id));
+      setDeletingUser(null);
+      void fetchStats();
+    } catch (err) {
+      console.error('User deletion error:', err);
+      toast({
+        title: 'Could not delete user',
+        description: getAdminErrorMessage(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setUserDeleteLoading(false);
     }
   };
 
@@ -1446,6 +1496,17 @@ const AdminDashboard = () => {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7"
+                                  title="Delete user account"
+                                  aria-label={`Delete ${u.name || 'user'} account`}
+                                  disabled={u.user_id === user?.id}
+                                  onClick={() => setDeletingUser(u)}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 text-destructive" />
+                                </Button>
                                 <Button variant="ghost" size="icon" className="h-7 w-7" title="Edit profile" onClick={() => openEditUser(u)}>
                                   <Edit className="w-3.5 h-3.5" />
                                 </Button>
@@ -2188,6 +2249,31 @@ const AdminDashboard = () => {
           </div>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={!!deletingUser} onOpenChange={open => !open && !userDeleteLoading && setDeletingUser(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this user account?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes {deletingUser?.name || 'this user'}'s account and profile, along with their associated data. This cannot be undone. They will need to create a new account to use Homingo again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={userDeleteLoading}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={event => {
+                event.preventDefault();
+                void handleDeleteUser();
+              }}
+              disabled={userDeleteLoading}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {userDeleteLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Delete account
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* ========== Add/Edit Property Modal ========== */}
       <Dialog open={!!editingProperty || addingProperty} onOpenChange={(open) => { if (!open) { setEditingProperty(null); setAddingProperty(false); } }}>
