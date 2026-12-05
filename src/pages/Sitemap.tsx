@@ -19,6 +19,7 @@ const sitemapSections = [
       { label: 'Technology', to: '/tech' },
       { label: 'Careers', to: '/careers' },
       { label: 'Blog', to: '/blog' },
+      { label: 'Homingo Premium', to: '/homingo-premium' },
     ],
   },
   {
@@ -32,6 +33,7 @@ const sitemapSections = [
   {
     title: 'Tools',
     links: [
+      { label: 'All tools', to: '/tools' },
       { label: 'Rent Calculator', to: '/tools/rent' },
       { label: 'Distance Calculator', to: '/tools/distance' },
     ],
