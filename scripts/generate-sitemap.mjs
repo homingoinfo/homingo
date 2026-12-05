@@ -13,7 +13,6 @@ const pagePaths = [
   '/help',
   '/terms',
   '/privacy',
-  '/sitemap',
   '/tools',
   '/tools/rent',
   '/tools/distance',
@@ -37,6 +36,7 @@ if (supabaseUrl && supabaseKey) {
       .from('properties')
       .select('id')
       .eq('status', 'active')
+      .or('is_hidden.is.null,is_hidden.eq.false')
       .order('id', { ascending: true })
       .range(offset, offset + pageSize - 1);
 
