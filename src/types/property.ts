@@ -17,6 +17,7 @@ export interface Property {
   roommateLookingFor?: string | null;
   tenantType?: 'bachelors' | 'family' | 'anyone' | 'male' | 'female';
   userId?: string;
+  contactPhone?: string;
   description?: string | null;
   furnishing?: string | null;
   address?: string | null;

@@ -48,7 +48,6 @@ type Notification = {
   data: NotificationData | null;
 };
 
-type NotificationCategory = 'all' | 'messages' | 'offers' | 'property_updates' | 'account_activity';
 type NotificationStatusFilter = 'all' | 'unread';
 
 type PropertyPreview = {
@@ -59,20 +58,12 @@ type PropertyPreview = {
   image: string | null;
 };
 
-const notificationCategories: { id: NotificationCategory; label: string }[] = [
-  { id: 'all', label: 'All categories' },
-  { id: 'messages', label: 'Messages' },
-  { id: 'offers', label: 'Offers' },
-  { id: 'property_updates', label: 'Property updates' },
-  { id: 'account_activity', label: 'Account activity' },
-];
-
 const normalizeNotificationData = (data: Json | null): NotificationData | null => {
   if (!data || Array.isArray(data) || typeof data !== 'object') return null;
   return data;
 };
 
-const getNotificationCategory = (notification: Notification): Exclude<NotificationCategory, 'all' | 'unread'> => {
+const getNotificationCategory = (notification: Notification) => {
   const type = String(notification.data?.type || '');
   if (type === 'message' || type === 'user_reply' || type === 'admin_reply') return 'messages';
   if (type === 'bargain_request') return 'offers';
@@ -107,7 +98,6 @@ const Notifications = () => {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [selectedNotificationIds, setSelectedNotificationIds] = useState<Set<string>>(new Set());
   const [propertyPreviews, setPropertyPreviews] = useState<Record<string, PropertyPreview>>({});
-  const [activeCategory, setActiveCategory] = useState<NotificationCategory>('all');
   const [statusFilter, setStatusFilter] = useState<NotificationStatusFilter>('all');
   const [pendingBulkAction, setPendingBulkAction] = useState<'selected' | 'all' | null>(null);
   const [loading, setLoading] = useState(true);
@@ -487,7 +477,7 @@ const Notifications = () => {
   const unreadCount = notifications.filter(n => !n.is_read).length;
   const visibleNotifications = notifications.filter(notification => {
     if (statusFilter === 'unread' && notification.is_read) return false;
-    return activeCategory === 'all' || getNotificationCategory(notification) === activeCategory;
+    return true;
   });
   const allNotificationsSelected = visibleNotifications.length > 0 &&
     visibleNotifications.every(notification => selectedNotificationIds.has(notification.id));
@@ -496,9 +486,7 @@ const Notifications = () => {
     ? 'You’re all caught up'
     : statusFilter === 'unread'
       ? 'No unread notifications'
-      : activeCategory === 'all'
-        ? 'No notifications'
-        : `No ${notificationCategories.find(category => category.id === activeCategory)?.label.toLowerCase()} notifications`;
+      : 'No notifications';
 
   const openNotification = async (notification: Notification) => {
     if (!notification.is_read) await markAsRead(notification.id);
@@ -634,16 +622,6 @@ const Notifications = () => {
               </button>
             ))}
           </div>
-          <select
-            aria-label="Filter by notification category"
-            value={activeCategory}
-            onChange={event => setActiveCategory(event.target.value as NotificationCategory)}
-            className="mb-2 h-9 min-w-40 border border-border bg-card px-3 text-sm text-foreground"
-          >
-            {notificationCategories.map(category => (
-              <option key={category.id} value={category.id}>{category.label}</option>
-            ))}
-          </select>
         </div>
 
         {loading ? (
@@ -678,7 +656,6 @@ const Notifications = () => {
           <div className="divide-y divide-border border-y border-border">
             {visibleNotifications.map(n => {
               const NotificationIcon = getNotificationIcon(n);
-              const categoryLabel = notificationCategories.find(category => category.id === getNotificationCategory(n))?.label;
               const propertyId = typeof n.data?.property_id === 'string' ? n.data.property_id : null;
               const imageUrl = typeof n.data?.image_url === 'string' ? n.data.image_url : null;
               const propertyPreview = propertyId ? propertyPreviews[propertyId] : null;
@@ -724,9 +701,6 @@ const Notifications = () => {
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <p className={`text-sm ${n.is_read ? 'font-medium' : 'font-semibold'} text-foreground`}>{n.title}</p>
-                      {categoryLabel && (
-                        <span className="text-xs text-muted-foreground">{categoryLabel}</span>
-                      )}
                       <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatTime(n.created_at)}</span>
                     </div>
                     <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{n.body}</p>

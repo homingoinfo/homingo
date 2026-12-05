@@ -45,7 +45,8 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
   };
 
   const getBadgeText = () => {
-    if (property.propertyType?.toLowerCase() === 'roommate') {
+    const propertyType = property.propertyType?.trim().toLowerCase();
+    if (propertyType === 'roommate') {
       const posterGender = property.tenantType?.trim().toLowerCase();
       if (posterGender === 'male') return 'Male · Need roommate';
       if (posterGender === 'female') return 'Female · Need roommate';
@@ -54,7 +55,25 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
     if (property.type === 'BHK' && property.bhk) {
       return `${property.bhk}BHK`;
     }
+    if (propertyType === 'plot') return 'Plot/Land';
     return property.type;
+  };
+
+  const getTypeBadgeClassName = () => {
+    switch (property.propertyType?.trim().toLowerCase()) {
+      case 'roommate':
+        return 'border-primary bg-primary text-primary-foreground';
+      case 'pg':
+        return 'border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-100';
+      case 'commercial':
+        return 'border-violet-200 bg-violet-50 text-violet-900 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-100';
+      case 'plot':
+        return 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100';
+      case 'hotel':
+        return 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-100';
+      default:
+        return 'border-border bg-card/95 text-foreground';
+    }
   };
 
   const isSaved = savedIds.has(property.id);
@@ -145,11 +164,7 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
         )}
 
         {/* Property Type Badge with Color */}
-        <span className={`absolute ${getTypeBadgeTopClass()} left-3 px-2.5 py-1 rounded-md border text-xs font-semibold ${
-          property.propertyType?.toLowerCase() === 'roommate'
-            ? 'border-primary bg-primary text-primary-foreground'
-            : 'border-border bg-card/95 text-foreground'
-        }`}>
+        <span className={`absolute ${getTypeBadgeTopClass()} left-3 px-2.5 py-1 rounded-md border text-xs font-semibold ${getTypeBadgeClassName()}`}>
           {getBadgeText()}
         </span>
 

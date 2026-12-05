@@ -19,12 +19,21 @@ const ProfileDropdown = () => {
   const { toast } = useToast();
 
   const handleSignOut = async () => {
-    await signOut();
-    toast({
-      title: 'Signed out',
-      description: 'You have been successfully signed out.',
-    });
-    navigate('/');
+    try {
+      await signOut();
+      toast({
+        title: 'Signed out',
+        description: 'You have been successfully signed out.',
+      });
+      navigate('/');
+    } catch (error) {
+      console.error('Failed to sign out:', error);
+      toast({
+        title: 'Sign out failed',
+        description: 'Please try again.',
+        variant: 'destructive',
+      });
+    }
   };
 
   const getInitials = () => {

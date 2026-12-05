@@ -24,7 +24,7 @@ const getPropertyType = (propertyType: string): Property['type'] => {
 const Saved = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { savedIds, isLoading, loadError, storageMode, refreshSaved } = useSavedProperties();
+  const { savedIds, isLoading, loadError, refreshSaved } = useSavedProperties();
   const [databaseProperties, setDatabaseProperties] = useState<Property[]>([]);
   const [isLoadingListings, setIsLoadingListings] = useState(false);
   const [listingError, setListingError] = useState<string | null>(null);
@@ -129,12 +129,6 @@ const Saved = () => {
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground">Saved properties</h1>
           <p className="mt-1 text-sm text-muted-foreground">Keep the homes you like in one place.</p>
         </div>
-
-        {storageMode === 'local-only' && (
-          <div role="status" className="mb-5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-            Saved properties are stored on this device until cloud sync is enabled.
-          </div>
-        )}
 
         {error && (
           <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm">

@@ -8,7 +8,7 @@ const firebaseConfig = {
   storageBucket: 'officialhomingo.firebasestorage.app',
   messagingSenderId: '695712584490',
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
-  measurementId: 'G-K9PQXM3W6Q',
+  measurementId: 'G-42KTE0VT8',
 };
 
 const missingConfig = Object.entries(firebaseConfig)

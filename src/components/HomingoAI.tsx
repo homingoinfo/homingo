@@ -1,18 +1,20 @@
 import { useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 const HomingoAI = () => {
   const [isOpen, setIsOpen] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+  const isAuthPage = location.pathname === '/auth';
 
   return (
     <>
       <button
         type="button"
         onClick={() => setIsOpen((open) => !open)}
-        className="fixed bottom-20 md:bottom-6 right-4 z-50 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center hover:scale-105"
+        className={`fixed bottom-20 md:bottom-6 right-4 z-50 w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-lg hover:shadow-xl transition-all duration-300 items-center justify-center hover:scale-105 ${isAuthPage ? 'hidden lg:flex' : 'flex'}`}
         aria-label={isOpen ? 'Close Homingo AI' : 'Homingo AI, coming soon'}
         aria-expanded={isOpen}
         aria-controls="homingo-ai-coming-soon"
@@ -20,7 +22,7 @@ const HomingoAI = () => {
         {isOpen ? <X className="w-6 h-6" /> : <Sparkles className="w-6 h-6" />}
       </button>
 
-      {isOpen && (
+      {isOpen && !isAuthPage && (
         <section
           id="homingo-ai-coming-soon"
           role="dialog"

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Home, MessageSquare, Bell, Heart, Users, Plus, LogIn, Search, Info, CircleHelp, MapPin } from 'lucide-react';
+import { Home, MessageSquare, Bell, Heart, Users, Plus, LogIn, Search, Info, CircleHelp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import PostPropertyForm from './PostPropertyForm';
 import ProfileDropdown from './ProfileDropdown';
@@ -75,7 +75,6 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
   const navItems = marketingNav
     ? [
         { id: 'explore', label: 'Explore', icon: Search },
-        { id: 'locations', label: 'Locations', icon: MapPin },
         { id: 'about', label: 'About', icon: Info },
         { id: 'help', label: 'Help', icon: CircleHelp },
       ]
@@ -90,7 +89,6 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
   const navigateToItem = (id: string) => {
     onTabChange?.(id);
     if (id === 'explore') navigate('/#all-properties');
-    else if (id === 'locations') navigate('/#popular-locations');
     else if (id === 'home') navigate('/');
     else if (id === 'about') navigate('/about');
     else if (id === 'help') navigate('/help');

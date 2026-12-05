@@ -130,6 +130,30 @@
   .shadow-card-hover {
     box-shadow: var(--shadow-md);
   }
+
+  .filter-strip-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--muted-foreground) / 0.45) transparent;
+  }
+
+  .filter-strip-scroll::-webkit-scrollbar {
+    height: 3px;
+  }
+
+  .filter-strip-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .filter-strip-scroll::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background-color: hsl(var(--muted-foreground) / 0.45);
+  }
+
+  .filter-strip-scroll::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
 }
 
 @layer components {

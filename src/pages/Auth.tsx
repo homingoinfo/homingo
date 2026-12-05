@@ -1,4 +1,4 @@
-import { Home, LockKeyhole, Mail, Bookmark, MessageCircle, MapPin, Eye, EyeOff } from 'lucide-react';
+import { Home, LockKeyhole, Mail, Search, ShieldCheck, Star, Eye, EyeOff } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -13,10 +13,10 @@ const EMAIL_SIGNUP_EMAIL_KEY = 'homingo_email_signup_email';
 const EMAIL_SIGNUP_STARTED_AT_KEY = 'homingo_email_signup_started_at';
 const SIGNUP_PREFILL_EMAIL_KEY = 'homingo_signup_prefill_email';
 const FEATURES = [
-  { icon: MapPin, text: 'Search by neighborhood' },
-  { icon: Home, text: 'Explore property listings' },
-  { icon: MessageCircle, text: 'Contact property owners' },
-  { icon: Bookmark, text: 'Save places for later' },
+  { icon: Home, text: 'Find your perfect home' },
+  { icon: ShieldCheck, text: 'Verified listings only' },
+  { icon: Search, text: 'AI-powered search' },
+  { icon: Star, text: 'All features free' },
 ];
 
 const getErrorMessage = (error: unknown, fallback: string) =>
@@ -223,62 +223,67 @@ const Auth = () => {
 
   return (
     <main className="min-h-screen bg-background">
-      <div className="grid min-h-screen lg:grid-cols-[0.9fr_1.1fr]">
-        <aside className="flex flex-col justify-between bg-primary px-6 py-7 text-primary-foreground sm:px-10 sm:py-9 lg:px-14 lg:py-12">
-          <button
-            type="button"
-            className="flex w-fit items-center gap-3 text-left"
-            onClick={() => navigate('/')}
-            aria-label="Go to Homingo home"
-          >
-            <img src={homingoLogo} alt="" className="h-10 w-10 rounded-lg object-cover" />
-            <span className="text-xl font-bold tracking-tight">Homingo</span>
-          </button>
+      <div className="grid min-h-screen lg:grid-cols-[1fr_1fr]">
+        <aside className="relative isolate flex min-h-0 flex-col justify-center overflow-hidden bg-primary px-4 py-5 text-primary-foreground [@media(max-height:700px)]:py-3 sm:px-8 sm:py-6 lg:min-h-screen lg:px-[8.5%] lg:py-12">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+            <span className="absolute -right-8 top-[5%] h-60 w-60 rounded-full bg-white/5" />
+            <span className="absolute right-[25%] top-[48%] h-16 w-16 rounded-full bg-white/10" />
+            <span className="absolute -left-8 bottom-[9%] h-36 w-36 rounded-full bg-white/5" />
+            <span className="absolute left-[50%] top-[6%] h-1 w-1 rounded-full bg-white/15" />
+            <span className="absolute right-[12%] top-[14%] h-1.5 w-1.5 rounded-full bg-white/15" />
+            <span className="absolute left-[37%] top-[44%] h-1 w-1 rounded-full bg-white/15" />
+            <span className="absolute bottom-[14%] left-[17%] h-1.5 w-1.5 rounded-full bg-white/15" />
+          </div>
 
-          <div className="mx-auto max-w-xl py-10 lg:mx-0">
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary-foreground/75">
-              Your next place, closer
+          <div className="relative z-10 mx-auto w-full max-w-[590px]">
+            <button
+              type="button"
+              className="flex w-fit items-center gap-3 text-left"
+              onClick={() => navigate('/')}
+              aria-label="Go to Homingo home"
+            >
+              <img src={homingoLogo} alt="" className="h-12 w-12 rounded-lg object-cover sm:h-16 sm:w-16 lg:h-[88px] lg:w-[88px]" />
+              <span>
+                <span className="block text-xl font-bold tracking-tight sm:text-2xl lg:text-3xl">Homingo</span>
+                <span className="mt-0.5 block text-xs text-primary-foreground/75 sm:text-sm">Find your dream home</span>
+              </span>
+            </button>
+
+            <p className="mt-3 max-w-[560px] text-sm leading-5 text-primary-foreground/90 [@media(max-height:700px)]:mt-2 sm:mt-4 sm:text-base sm:leading-6 lg:mt-7 lg:text-lg lg:leading-7">
+              Discover verified homes, connect directly with owners, and move in hassle-free.
             </p>
-            <h1 className="mt-4 text-3xl font-semibold leading-tight tracking-tight sm:text-4xl lg:text-[2.75rem]">
-              Find a home that fits the way you live.
-            </h1>
-            <p className="mt-4 max-w-lg text-sm leading-6 text-primary-foreground/80 sm:text-base sm:leading-7">
-              Explore local property listings, save the ones you like, and connect with owners.
-            </p>
-            <ul className="mt-8 grid gap-x-6 sm:grid-cols-2">
+
+            <ul className="mt-3 grid grid-cols-2 gap-1.5 [@media(max-height:700px)]:mt-2 sm:mt-4 sm:gap-2.5 lg:mt-6">
               {FEATURES.map((feature) => (
-                <li key={feature.text} className="flex items-center gap-3 border-t border-primary-foreground/20 py-3 text-sm font-medium">
-                  <feature.icon className="h-4 w-4 shrink-0 text-primary-foreground/75" aria-hidden="true" />
+                <li key={feature.text} className="flex min-h-9 items-center gap-1.5 rounded-lg border border-primary-foreground/10 bg-white/10 px-2 py-1.5 text-[11px] font-medium leading-tight [@media(max-height:700px)]:min-h-8 [@media(max-height:700px)]:py-1 sm:min-h-10 sm:gap-2 sm:px-3 sm:py-2 sm:text-sm lg:min-h-11 lg:gap-2.5 lg:rounded-xl lg:px-3.5 lg:py-2.5">
+                  <feature.icon className="h-3.5 w-3.5 shrink-0 text-primary-foreground/90 sm:h-4 sm:w-4" aria-hidden="true" />
                   {feature.text}
                 </li>
               ))}
             </ul>
           </div>
-
-          <p className="text-xs text-primary-foreground/65">Property discovery, rooted in your neighborhood.</p>
         </aside>
 
-        <section className="flex items-center justify-center px-4 py-8 sm:px-8 lg:px-14">
-          <div className="w-full max-w-md rounded-xl border border-border bg-card p-5 shadow-card sm:p-8">
-            <div className="mb-7">
-              <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary">Your Homingo account</p>
-              <h2 className="mt-3 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+        <section className="flex min-h-0 items-center justify-center bg-background px-4 py-5 [@media(max-height:700px)]:py-3 sm:px-8 sm:py-8 lg:min-h-screen lg:px-16 lg:py-10">
+          <div className="w-full max-w-[26rem]">
+            <div className="mb-4 text-center [@media(max-height:700px)]:mb-3 sm:mb-6">
+              <h2 className="text-xl font-semibold tracking-tight text-foreground sm:text-3xl">
                 {mode === 'sign-in' ? 'Welcome Back' : 'Create Your Account'}
               </h2>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              <p className="mt-1 text-xs leading-5 text-muted-foreground sm:mt-2 sm:text-sm sm:leading-6">
                 {mode === 'sign-in'
                   ? 'Sign in to continue to Homingo.'
                   : 'Join Homingo to explore properties and neighborhoods.'}
               </p>
             </div>
 
-            <div className="space-y-5">
+            <div className="space-y-3 [@media(max-height:700px)]:space-y-2 sm:space-y-5">
               <Button
                 type="button"
                 onClick={handleGoogleAuth}
                 disabled={submitting}
                 variant="outline"
-                className="h-11 w-full gap-3 bg-card text-sm font-semibold text-foreground"
+                className="h-10 w-full gap-3 bg-card text-sm font-semibold text-foreground [@media(max-height:700px)]:h-9 sm:h-11"
               >
                 <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1z" fill="#4285F4"/>
@@ -291,11 +296,11 @@ const Auth = () => {
 
               <div className="flex items-center gap-3" aria-hidden="true">
                 <span className="h-px flex-1 bg-border" />
-                <span className="text-xs text-muted-foreground">OR EMAIL</span>
+                <span className="text-[10px] text-muted-foreground sm:text-xs">OR EMAIL</span>
                 <span className="h-px flex-1 bg-border" />
               </div>
 
-              <div className="space-y-4">
+              <div className="space-y-3 [@media(max-height:700px)]:space-y-2 sm:space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="auth-email">Email address</Label>
                   <div className="relative">
@@ -346,7 +351,7 @@ const Auth = () => {
                     </button>
                   </div>
                 </div>
-                <Button onClick={handlePasswordAuth} disabled={submitting} className="h-11 w-full">
+                <Button onClick={handlePasswordAuth} disabled={submitting} className="h-10 w-full [@media(max-height:700px)]:h-9 sm:h-11">
                   {submitting
                     ? (mode === 'sign-up' ? 'Creating account...' : 'Signing in...')
                     : (mode === 'sign-up' ? 'Continue' : 'Sign in')}
@@ -378,7 +383,7 @@ const Auth = () => {
                 )}
               </div>
 
-              <p className="text-center text-sm text-muted-foreground">
+              <p className="text-center text-xs text-muted-foreground sm:text-sm">
                 {mode === 'sign-in' ? "Don't have an account? " : 'Already have an account? '}
                 <button
                   type="button"
@@ -400,7 +405,7 @@ const Auth = () => {
                 </button>
               </p>
 
-              <p className="text-center text-xs leading-5 text-muted-foreground">
+              <p className="text-center text-[10px] leading-4 text-muted-foreground sm:text-xs sm:leading-5">
                 By continuing, you agree to our{' '}
                 <a href="/terms" className="font-medium text-primary hover:underline">Terms</a> and{' '}
                 <a href="/privacy" className="font-medium text-primary hover:underline">Privacy Policy</a>.

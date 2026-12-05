@@ -257,7 +257,7 @@ const MapView = ({ properties, propertyCount, userLocation, showNearMe, onBadgeC
   };
 
   return (
-    <div className="relative w-full h-full min-h-[280px] rounded-xl overflow-hidden border border-border">
+    <div className="relative isolate z-0 w-full h-full min-h-[280px] rounded-xl overflow-hidden border border-border">
       <div ref={mapContainer} className="absolute inset-0 w-full h-full" />
       <div
         className="absolute top-3 left-3 z-10 rounded-md bg-background/95 px-3 py-1.5 text-xs font-medium shadow-md"

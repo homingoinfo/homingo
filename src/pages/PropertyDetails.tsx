@@ -54,6 +54,45 @@ import { getRoommateNeedLabel } from '@/lib/roommate';
 import { formatCityName } from '@/lib/locations';
 
 const SAVED_PROPERTIES_STORAGE_KEY = 'saved-properties';
+const propertyViewRequests = new Map<string, Promise<number | null>>();
+
+const recordPropertyViewOnce = (propertyId: string): Promise<number | null> => {
+  const viewKey = `property-view-recorded:${propertyId}`;
+
+  try {
+    if (window.sessionStorage.getItem(viewKey)) return Promise.resolve(null);
+  } catch (storageError) {
+    console.warn('Could not deduplicate this property view for the browser session:', storageError);
+  }
+
+  const pendingRequest = propertyViewRequests.get(viewKey);
+  if (pendingRequest) return pendingRequest;
+
+  const request = (async () => {
+    try {
+      const { data, error } = await supabase.rpc('increment_property_view', {
+        _property_id: propertyId,
+      });
+      if (error) throw error;
+
+      if (typeof data === 'number') {
+        try {
+          window.sessionStorage.setItem(viewKey, '1');
+        } catch (storageError) {
+          console.warn('Could not save this property view in the browser session:', storageError);
+        }
+        return data;
+      }
+
+      return null;
+    } finally {
+      propertyViewRequests.delete(viewKey);
+    }
+  })();
+
+  propertyViewRequests.set(viewKey, request);
+  return request;
+};
 
 const useSavedProperties = () => {
   const [savedIds, setSavedIds] = useState<Set<string>>(() => {
@@ -139,30 +178,17 @@ const PropertyDetails = () => {
   useEffect(() => {
     let active = true;
     const recordView = (propertyId: string) => {
-      const viewKey = `property-viewed:${propertyId}`;
-      try {
-        if (window.sessionStorage.getItem(viewKey)) return;
-        window.sessionStorage.setItem(viewKey, '1');
-      } catch (storageError) {
-        console.warn('Could not deduplicate this property view for the browser session:', storageError);
-      }
-
-      void (async () => {
-        try {
-          const { data, error } = await supabase.rpc('increment_property_view', {
-            _property_id: propertyId,
-          });
-          if (error) {
-            console.error('Could not record property view:', error);
-          } else if (active && typeof data === 'number') {
+      void recordPropertyViewOnce(propertyId)
+        .then((viewsCount) => {
+          if (active && typeof viewsCount === 'number') {
             setDbProperty((current: typeof dbProperty) =>
-              current?.id === propertyId ? { ...current, viewsCount: data } : current
+              current?.id === propertyId ? { ...current, viewsCount } : current
             );
           }
-        } catch (error) {
+        })
+        .catch((error) => {
           console.error('Could not record property view:', error);
-        }
-      })();
+        });
     };
 
     const fetchProperty = async () => {
@@ -207,6 +233,7 @@ const PropertyDetails = () => {
           bathrooms: data.bathrooms || 0,
           sqft: data.sqft || 0,
           viewsCount: typeof data.views_count === 'number' ? data.views_count : undefined,
+          contactPhone: data.contact_phone || undefined,
           image: data.images?.[0] || '',
           images: data.images || [],
           isFeatured: false,
@@ -359,7 +386,7 @@ const PropertyDetails = () => {
   const images = property?.images?.length ? property.images : property?.image ? [property.image] : [];
 
   // Owner data from real profile
-  const ownerPhone = ownerProfile?.phone || null;
+  const ownerPhone = property?.contactPhone || ownerProfile?.phone || null;
   const owner = {
     name: ownerProfile?.name || 'Property Owner',
     phone: ownerPhone ? (ownerPhone.startsWith('+') ? ownerPhone : `+91 ${ownerPhone}`) : null,
@@ -620,6 +647,11 @@ const PropertyDetails = () => {
   };
 
   const handleCall = async () => {
+    if (property?.contactPhone && owner.phone) {
+      window.open(`tel:${owner.phone}`, '_self');
+      return;
+    }
+
     const allowed = await requestPremiumContactAccess('contact');
     if (!allowed) return;
 
@@ -726,6 +758,16 @@ const PropertyDetails = () => {
         variant: 'destructive',
       });
       navigate('/auth');
+      return;
+    }
+
+    if (propertyOwnerId === user.id) {
+      toast({
+        title: 'You own this listing',
+        description: 'Visit requests are only available to other users.',
+        variant: 'destructive',
+      });
+      setShowScheduleModal(false);
       return;
     }
 
@@ -1102,6 +1144,16 @@ const PropertyDetails = () => {
                 </div>
               </div>
 
+              {property?.contactPhone && (
+                <div className="rounded-lg border border-border bg-muted/50 p-3">
+                  <p className="text-xs text-muted-foreground">Public contact number</p>
+                  <a href={`tel:${owner.phone}`} className="mt-1 inline-flex items-center gap-2 font-semibold text-primary hover:underline">
+                    <Phone className="h-4 w-4" />
+                    {owner.phone}
+                  </a>
+                </div>
+              )}
+
               {!PREMIUM_COMING_SOON && (!user || propertyOwnerId !== user.id) && !isPro && (
                 <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm text-muted-foreground">
                   Free plan includes {premiumLimits.freeContactLimit} owner contacts. Upgrade to Pro for unlimited access.
@@ -1146,12 +1198,14 @@ const PropertyDetails = () => {
                     />
                   )}
 
-                  <button
-                    onClick={handleViewContact}
-                    className="w-full py-3 rounded-lg border border-border text-center font-medium hover:bg-muted transition-colors"
-                  >
-                    View Contact Number
-                  </button>
+                  {!property?.contactPhone && (
+                    <button
+                      onClick={handleViewContact}
+                      className="w-full py-3 rounded-lg border border-border text-center font-medium hover:bg-muted transition-colors"
+                    >
+                      View Contact Number
+                    </button>
+                  )}
 
                   <Button
                     onClick={() => setShowScheduleModal(true)}
@@ -1176,13 +1230,9 @@ const PropertyDetails = () => {
             {/* Action Buttons for owner viewing own property */}
             {user && propertyOwnerId === user.id && (
             <div className="space-y-3">
-              <Button
-                onClick={() => setShowScheduleModal(true)}
-                className="w-full gap-2 h-12"
-              >
-                <Calendar className="w-5 h-5" />
-                Schedule Visit
-              </Button>
+              <p className="rounded-lg border border-border bg-muted/50 p-3 text-sm text-muted-foreground">
+                You own this listing. Visit requests are available to other users.
+              </p>
 
               <Button
                 onClick={handleNavigation}

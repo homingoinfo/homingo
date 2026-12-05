@@ -18,6 +18,7 @@ import AdminPromotions from '@/components/admin/AdminPromotions';
 import AdminPropertyFeedback from '@/components/admin/AdminPropertyFeedback';
 import AdminPropertyAlerts from '@/components/admin/AdminPropertyAlerts';
 import AdminEmailSubscribers from '@/components/admin/AdminEmailSubscribers';
+import SecurityCenter from '@/components/admin/SecurityCenter';
 import { useNavigate } from 'react-router-dom';
 import { isAdminEmail } from '@/lib/admin';
 import { Button } from '@/components/ui/button';
@@ -1272,6 +1273,7 @@ const AdminDashboard = () => {
               <TabsTrigger value="users" className="gap-1.5 text-xs md:text-sm"><Users className="w-4 h-4" /> Users</TabsTrigger>
               <TabsTrigger value="content" className="gap-1.5 text-xs md:text-sm"><Building2 className="w-4 h-4" /> Content</TabsTrigger>
               <TabsTrigger value="community" className="gap-1.5 text-xs md:text-sm"><MessageSquare className="w-4 h-4" /> Community</TabsTrigger>
+              <TabsTrigger value="security" className="gap-1.5 text-xs md:text-sm"><Shield className="w-4 h-4" /> Security Center</TabsTrigger>
               <TabsTrigger value="property-alerts" className="gap-1.5 text-xs md:text-sm"><Bell className="w-4 h-4" /> Alerts</TabsTrigger>
               <TabsTrigger value="subscribers" className="gap-1.5 text-xs md:text-sm"><Mail className="w-4 h-4" /> Email list</TabsTrigger>
               <TabsTrigger value="payments" className="gap-1.5 text-xs md:text-sm"><CreditCard className="w-4 h-4" /> Payments</TabsTrigger>
@@ -1722,6 +1724,9 @@ const AdminDashboard = () => {
           </TabsContent>
           <TabsContent value="community">
             <AdminPropertyFeedback />
+          </TabsContent>
+          <TabsContent value="security">
+            <SecurityCenter />
           </TabsContent>
           <TabsContent value="property-alerts">
             <AdminPropertyAlerts />

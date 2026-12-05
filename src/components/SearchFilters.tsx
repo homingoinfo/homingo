@@ -129,6 +129,7 @@ const SearchFilters = ({
   ];
 
   const propertyTypes: { id: PropertyType; label: string }[] = [
+    { id: 'BHK', label: 'BHK' },
     { id: 'PG', label: 'PG' },
     { id: 'Hotel', label: 'Hotel' },
     { id: 'Commercial', label: 'Commercial' },
@@ -555,7 +556,7 @@ const SearchFilters = ({
           </div>
 
           {/* Sort By - desktop only */}
-          <div className="hidden sm:flex items-center gap-2 flex-shrink-0">
+          <div className="hidden lg:flex items-center gap-2 flex-shrink-0">
             <span className="text-sm text-muted-foreground whitespace-nowrap">Sort By:</span>
             <Select
               value={sortBy}
@@ -578,10 +579,15 @@ const SearchFilters = ({
         </div>
 
         {/* Row 2: Filter chips + Search button + View tabs */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          role="toolbar"
+          aria-label="Property filters; scroll horizontally for more options"
+          tabIndex={0}
+          className="filter-strip-scroll flex flex-nowrap items-center gap-2 overflow-x-auto overscroll-x-contain pb-1 sm:pb-0 lg:flex-wrap lg:overflow-visible"
+        >
           {/* BHK Type Dropdown */}
           <Select value={filters.bhkType} onValueChange={(value) => onFilterChange({ ...filters, bhkType: value, propertyType: value !== 'All' ? 'All' : filters.propertyType })}>
-            <SelectTrigger aria-label="Filter by bedrooms" className="w-auto min-w-[120px] rounded-md border border-border h-9 text-sm">
+            <SelectTrigger aria-label="Filter by bedrooms" className="w-auto min-w-[120px] shrink-0 whitespace-nowrap rounded-md border border-border h-9 text-sm">
               <SelectValue placeholder="All BHK" />
             </SelectTrigger>
             <SelectContent className="bg-popover border border-border shadow-lg z-50">
@@ -593,7 +599,7 @@ const SearchFilters = ({
 
           {/* Tenant Type */}
           <Select value={filters.tenantType} onValueChange={(value: TenantType) => onFilterChange({ ...filters, tenantType: value })}>
-            <SelectTrigger aria-label="Filter by tenant type" className="w-auto min-w-[130px] rounded-md border border-border h-9 text-sm">
+            <SelectTrigger aria-label="Filter by tenant type" className="w-auto min-w-[130px] shrink-0 whitespace-nowrap rounded-md border border-border h-9 text-sm">
               <SelectValue placeholder="Tenant Type" />
             </SelectTrigger>
             <SelectContent>
@@ -608,7 +614,7 @@ const SearchFilters = ({
             <button
               key={type.id}
               onClick={() => onFilterChange({ ...filters, propertyType: filters.propertyType === type.id ? 'All' : type.id, bhkType: 'All' })}
-              className={`whitespace-nowrap h-9 px-4 rounded-md border text-sm transition-colors ${
+              className={`shrink-0 whitespace-nowrap h-9 px-4 rounded-md border text-sm transition-colors ${
                 filters.propertyType === type.id
                   ? 'bg-primary text-primary-foreground border-primary shadow-md'
                   : 'border-border text-muted-foreground hover:border-primary/50 hover:text-foreground'
@@ -619,7 +625,7 @@ const SearchFilters = ({
           ))}
 
           {/* Keep availability at the end of the mobile filter row to give location search the full width. */}
-          <div className="flex sm:hidden flex-shrink-0">
+          <div className="flex lg:hidden flex-shrink-0">
             <Select
               value={sortBy}
               onValueChange={(value) => {
@@ -644,6 +650,12 @@ const SearchFilters = ({
             <Search className="w-4 h-4" />
           </Button>
 
+          {onViewChange && (
+            <div className="flex-shrink-0">
+              <MobileViewTabs activeView={activeView} onViewChange={onViewChange} inline />
+            </div>
+          )}
+
           {/* Clear Filters */}
           {hasActiveFilters && (
             <button onClick={clearFilters} aria-label="Clear filters" className="flex-shrink-0 p-2 text-muted-foreground hover:text-foreground transition-colors" title="Clear filters">
@@ -652,14 +664,7 @@ const SearchFilters = ({
           )}
 
           {/* Spacer */}
-          <div className="flex-1" />
-
-          {/* View Tabs - all screens */}
-          {onViewChange && (
-            <div className="flex-shrink-0">
-              <MobileViewTabs activeView={activeView} onViewChange={onViewChange} />
-            </div>
-          )}
+          <div className="hidden flex-1 lg:block" />
         </div>
       </div>
     </div>

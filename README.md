@@ -112,6 +112,12 @@ The database migrations include the private `property_drafts` table used to auto
 
 For the Password Verification Attempt hook, apply the database migration, then select `public.hook_password_verification_attempt(event jsonb)` under **Supabase Dashboard → Authentication → Hooks → Password Verification Attempt**. This hook is available on Supabase Team and Enterprise plans. It permits one failed password verification per user every 10 seconds.
 
+## Admin Security Center
+
+The Admin Dashboard's Security Center is protected by database-side admin checks. Apply `supabase/migrations/20261205020000_security_center.sql` before opening the section. It records read-only database posture scans and append-only role/property moderation events; it does not change existing access policies.
+
+The dashboard reports only checks available from Supabase's database metadata. Backup history, external vulnerability scanning, repository secret scanning, successful login/logout telemetry, OTP failure telemetry, administrator MFA, session timeout, and session revocation are marked unavailable until their respective providers or backend enforcement are configured. Verify backup schedules, retention, restore tests, and Auth security settings in the Supabase project dashboard; do not treat unavailable status as proof that those controls are enabled.
+
 ## Can I connect a custom domain to my towny project?
 
 Yes, you can!

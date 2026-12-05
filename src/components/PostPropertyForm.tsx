@@ -84,6 +84,15 @@ type SavedDraft = { id: string; videoPaths: string[] };
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const getDraftErrorMessage = (error: unknown) => {
+  if (isRecord(error) && error.code === 'PGRST205') {
+    return 'Supabase cannot find property_drafts in its API schema. Apply its migration or refresh the schema cache.';
+  }
+  if (error instanceof Error) return error.message;
+  if (isRecord(error) && typeof error.message === 'string') return error.message;
+  return 'Check your connection and try again.';
+};
+
 const INITIAL_FORM_DATA: PropertyFormData = {
   title: '',
   propertyType: '',
@@ -332,6 +341,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
   const [savedVideoPaths, setSavedVideoPaths] = useState<string[]>([]);
   const [isRestoringDraft, setIsRestoringDraft] = useState(false);
   const [draftSaveState, setDraftSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [draftSaveErrorMessage, setDraftSaveErrorMessage] = useState<string | null>(null);
   const draftIdRef = useRef<string | null>(draftId);
   const persistedVideoPathsRef = useRef<string[]>([]);
   const uploadedDraftVideoPathsRef = useRef(new Map<File, string>());
@@ -437,8 +447,10 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
   };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files) return;
+    const input = e.currentTarget;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (files.length === 0) return;
 
     if (images.length + files.length > 5) {
       toast({
@@ -453,7 +465,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
     try {
       const processedImages: string[] = [];
       
-      for (const file of Array.from(files)) {
+      for (const file of files) {
         if (file.size > 5 * 1024 * 1024) {
           toast({
             title: 'Image too large',
@@ -466,8 +478,14 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
         // Read file as data URL
         const dataUrl = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
-          reader.onloadend = () => resolve(reader.result as string);
-          reader.onerror = reject;
+          reader.onload = () => {
+            if (typeof reader.result === 'string') {
+              resolve(reader.result);
+            } else {
+              reject(new Error('Could not read the selected image.'));
+            }
+          };
+          reader.onerror = () => reject(reader.error ?? new Error('Could not read the selected image.'));
           reader.readAsDataURL(file);
         });
 
@@ -490,6 +508,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
       console.error('Error processing images:', error);
       toast({
         title: 'Error processing images',
+        description: error instanceof Error ? error.message : 'Try a JPG, PNG, or WebP image under 5MB.',
         variant: 'destructive',
       });
     } finally {
@@ -636,6 +655,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
             ? previous
             : videoPaths
         );
+        setDraftSaveErrorMessage(null);
         setDraftSaveState('saved');
 
         const removedVideoPaths = previouslyPersistedVideoPaths.filter(
@@ -699,6 +719,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
     setSavedVideoPaths([]);
     setAvailableDate(undefined);
     setLocationCoordinates(null);
+    setDraftSaveErrorMessage(null);
     setDraftSaveState('idle');
   }, [draftId, isOpen]);
 
@@ -742,6 +763,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
     let cancelled = false;
     draftIdRef.current = draftId;
     setIsRestoringDraft(true);
+    setDraftSaveErrorMessage(null);
     setDraftSaveState('idle');
 
     const restoreDraft = async () => {
@@ -799,13 +821,16 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
     ) return;
 
     const timeout = setTimeout(() => {
+      setDraftSaveErrorMessage(null);
       setDraftSaveState('saving');
       void saveDraftNow().catch((error: unknown) => {
         console.error('Could not save property draft:', error);
         setDraftSaveState('error');
+        const message = getDraftErrorMessage(error);
+        setDraftSaveErrorMessage(message);
         toast({
           title: 'Draft could not be saved',
-          description: error instanceof Error ? error.message : 'Check your connection and try again.',
+          description: message,
           variant: 'destructive',
         });
       });
@@ -1022,6 +1047,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
         property_type: formData.propertyType,
         furnishing: formData.furnishing || null,
         tenant_type: formData.tenantType || 'anyone',
+        contact_phone: `+91${formData.contactNumber}`,
         rent: parseFloat(formData.rent),
         security_deposit: formData.securityDeposit ? parseFloat(formData.securityDeposit) : null,
         city: formData.city,
@@ -1114,14 +1140,6 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
             : 'Your listing is live, but its location could not be pinned on the map. Select a location suggestion to add a map pin.',
       });
 
-      // Save contact number to profile
-      if (formData.contactNumber) {
-        await supabase
-          .from('profiles')
-          .update({ phone: `+91${formData.contactNumber}` })
-          .eq('user_id', user.id);
-      }
-
       // Notify parent to refetch properties
       onPropertyAdded?.();
       onClose();
@@ -1155,13 +1173,16 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
   const handleDialogOpenChange = (open: boolean) => {
     if (open) return;
     if (hasDraftContent && user) {
+      setDraftSaveErrorMessage(null);
       setDraftSaveState('saving');
       void saveDraftNow().catch((error: unknown) => {
         console.error('Could not save property draft while closing:', error);
         setDraftSaveState('error');
+        const message = getDraftErrorMessage(error);
+        setDraftSaveErrorMessage(message);
         toast({
           title: 'Draft could not be saved',
-          description: error instanceof Error ? error.message : 'Check your connection and try again.',
+          description: message,
           variant: 'destructive',
         });
       });
@@ -1230,7 +1251,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
                 : draftSaveState === 'saved'
                   ? 'Draft saved automatically'
                   : draftSaveState === 'error'
-                    ? 'Draft could not be saved. Check your connection.'
+                                ? draftSaveErrorMessage
                     : null}
           </p>
         </DialogHeader>
@@ -1878,7 +1899,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
             </div>
             <FieldError id="contactNumber-error" message={fieldErrors.contactNumber} />
             <p className="text-xs text-muted-foreground">
-              Enter 10 digits. The number must not start with 0.
+              Enter 10 digits. This number will be visible to everyone viewing your listing.
             </p>
           </div>
 

@@ -30,7 +30,7 @@ export async function getProfileCompletionStatus(
 
   if (!profileResult.error) {
     return {
-      completed: profileResult.data?.profile_completed === true,
+      completed: !profileSetupPending && profileResult.data?.profile_completed === true,
       name: profileResult.data?.name ?? null,
       phone: profileResult.data?.phone ?? null,
       role: null,

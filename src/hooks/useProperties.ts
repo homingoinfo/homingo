@@ -50,6 +50,7 @@ export const useProperties = () => {
         isFeatured: false,
         tenantType: p.tenant_type as 'bachelors' | 'family' | 'anyone' | 'male' | 'female' | undefined,
         userId: p.user_id,
+        contactPhone: p.contact_phone || undefined,
         description: p.description,
         furnishing: p.furnishing,
         address: p.address,

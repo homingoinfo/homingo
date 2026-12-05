@@ -880,6 +880,7 @@ export type Database = {
           bathrooms: number | null
           bedrooms: number | null
           city: string
+          contact_phone: string | null
           created_at: string
           description: string | null
           facing: string | null
@@ -915,6 +916,7 @@ export type Database = {
           bathrooms?: number | null
           bedrooms?: number | null
           city: string
+          contact_phone?: string | null
           created_at?: string
           description?: string | null
           facing?: string | null
@@ -950,6 +952,7 @@ export type Database = {
           bathrooms?: number | null
           bedrooms?: number | null
           city?: string
+          contact_phone?: string | null
           created_at?: string
           description?: string | null
           facing?: string | null
@@ -1747,6 +1750,10 @@ export type Database = {
         Args: { _property_id: string }
         Returns: number | null
       }
+      get_security_center_audit_logs: {
+        Args: never
+        Returns: Json
+      }
       is_global_free_premium: { Args: never; Returns: boolean }
       process_referral: {
         Args: { new_user_id: string; referral_code_param: string }
@@ -1754,6 +1761,10 @@ export type Database = {
       }
       record_premium_contact: {
         Args: { _property_id: string; _user_id: string }
+        Returns: Json
+      }
+      run_security_center_scan: {
+        Args: never
         Returns: Json
       }
       record_property_post: {

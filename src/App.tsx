@@ -1,14 +1,20 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { SavedPropertiesProvider } from "@/contexts/SavedPropertiesContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { getProfileCompletionStatus } from "@/lib/profileCompletion";
 import { isAdminEmail } from "@/lib/admin";
+
+declare global {
+  interface Window {
+    gtag?: (...args: unknown[]) => void;
+  }
+}
 
 const Index = lazy(() => import("./pages/Index"));
 const Auth = lazy(() => import("./pages/Auth"));
@@ -39,12 +45,34 @@ const Tools = lazy(() => import("./pages/Tools"));
 
 const queryClient = new QueryClient();
 
+const AnalyticsRouteTracker = () => {
+  const { pathname } = useLocation();
+  const previousPagePath = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (previousPagePath.current === pathname) return;
+
+    previousPagePath.current = pathname;
+    window.gtag?.("event", "page_view", {
+      page_path: pathname,
+      page_location: `${window.location.origin}${pathname}`,
+      page_title: document.title,
+    });
+  }, [pathname]);
+
+  return null;
+};
+
 const ProfileSetupGuard = ({ children }: { children: ReactNode }) => {
-  const { user, loading } = useAuth();
+  const { user, loading, signOut } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+  const navigationType = useNavigationType();
   const [profileStatus, setProfileStatus] = useState<{ userId: string; pathname: string; completed: boolean } | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+  const [profileExitStatus, setProfileExitStatus] = useState<"idle" | "signing-out" | "error">("idle");
+  const profileExitStarted = useRef(false);
 
   useEffect(() => {
     if (loading) return;
@@ -84,6 +112,37 @@ const ProfileSetupGuard = ({ children }: { children: ReactNode }) => {
     profileStatus?.userId === user.id &&
     profileStatus.pathname === location.pathname
   );
+  const returningToSignup = Boolean(
+    navigationType === "POP" &&
+    hasCurrentProfileStatus &&
+    !profileStatus?.completed &&
+    !canContinueProfileSetup
+  );
+
+  useEffect(() => {
+    if (!returningToSignup || !user || profileExitStarted.current) return;
+
+    profileExitStarted.current = true;
+    setProfileExitStatus("signing-out");
+    void signOut()
+      .then(() => navigate("/auth?mode=signup", { replace: true }))
+      .catch((error: unknown) => {
+        console.error("Could not return incomplete signup to sign-up:", error);
+        profileExitStarted.current = false;
+        setProfileExitStatus("error");
+      });
+  }, [returningToSignup, user, signOut, navigate]);
+
+  useEffect(() => {
+    if (!user && location.pathname === "/auth" && profileExitStatus === "signing-out") {
+      profileExitStarted.current = false;
+      setProfileExitStatus("idle");
+    }
+  }, [user, location.pathname, profileExitStatus]);
+
+  if (profileExitStatus === "signing-out" && !(location.pathname === "/auth" && !user)) {
+    return <RouteLoading />;
+  }
 
   if (!loading && user && !isAdminEmail(user.email)) {
     if (profileError && !canContinueProfileSetup) {
@@ -102,6 +161,24 @@ const ProfileSetupGuard = ({ children }: { children: ReactNode }) => {
     }
 
     if (hasCurrentProfileStatus && !profileStatus?.completed && !canContinueProfileSetup) {
+      if (returningToSignup && profileExitStatus === "error") {
+        return (
+          <div role="alert" className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
+            <p>Could not return to sign-up. Please try again.</p>
+            <button
+              type="button"
+              className="font-semibold text-primary underline"
+              onClick={() => {
+                profileExitStarted.current = false;
+                setProfileExitStatus("idle");
+              }}
+            >
+              Try again
+            </button>
+          </div>
+        );
+      }
+      if (returningToSignup) return <RouteLoading />;
       return <Navigate to="/choose-role" replace />;
     }
   }
@@ -148,6 +225,7 @@ const App = () => (
       <Toaster />
       <Sonner />
       <BrowserRouter>
+        <AnalyticsRouteTracker />
         <AuthProvider>
           <SavedPropertiesProvider>
             <Suspense fallback={<RouteLoading />}>
