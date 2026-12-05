@@ -129,7 +129,6 @@ const SearchFilters = ({
   ];
 
   const propertyTypes: { id: PropertyType; label: string }[] = [
-    { id: 'BHK', label: 'BHK' },
     { id: 'PG', label: 'PG' },
     { id: 'Hotel', label: 'Hotel' },
     { id: 'Commercial', label: 'Commercial' },
