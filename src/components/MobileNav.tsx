@@ -31,7 +31,7 @@ const MobileNav = ({ activeTab, onTabChange, onPropertyAdded }: MobileNavProps) 
         toast({
           title: "Login Required",
           description: "Please login to post a property",
-          variant: "destructive"
+          className: "border-primary bg-primary text-white [&_[toast-close]]:text-white/70 [&_[toast-close]]:hover:text-white",
         });
         navigate('/auth');
         return;

@@ -265,7 +265,11 @@ const PropertyReviewSection = ({
       setNewReviewRating(0);
       setNewReviewText('');
       setReviewFieldErrors({});
-      toast({ title: 'Review saved', description: 'Your review is linked to this property.' });
+      toast({
+        title: 'Review saved',
+        description: 'Your review is linked to this property.',
+        className: 'border-primary bg-primary text-white [&_[toast-close]]:text-white/70 [&_[toast-close]]:hover:text-white',
+      });
     } catch (error: unknown) {
       console.error('Failed to save property review:', error);
       toast({
@@ -450,11 +454,17 @@ const PropertyReviewSection = ({
         <div className="space-y-6">
           {/* Write Review */}
           {isPersistedProperty ? (
-          <div className="bg-card rounded-xl border border-border p-4 space-y-3">
-            <h4 className="font-medium text-foreground">Write a Review</h4>
-            <p className="text-xs text-muted-foreground">Rating and comment are required.</p>
+          <div className="rounded-xl border border-primary/20 bg-white p-4 space-y-3">
+            <h4 className="font-medium text-primary">Write a Review</h4>
+            <p className="text-xs text-slate-600">Rating and comment are required.</p>
             <div
-              className={`flex w-fit gap-1 rounded-md ${reviewFieldErrors.rating ? 'ring-2 ring-destructive ring-offset-2' : ''}`}
+              className={`flex w-fit gap-1 rounded-md ${
+                reviewFieldErrors.rating
+                  ? 'ring-2 ring-destructive ring-offset-2'
+                  : newReviewRating > 0
+                    ? 'ring-2 ring-primary ring-offset-2 ring-offset-white'
+                    : ''
+              }`}
               role="group"
               aria-label="Review rating"
               aria-required="true"
@@ -476,7 +486,7 @@ const PropertyReviewSection = ({
                   <Star
                     className={`w-6 h-6 transition-colors ${
                       star <= (hoverRating || newReviewRating)
-                        ? 'fill-amber-400 text-amber-400'
+                        ? 'fill-primary text-primary'
                         : 'text-muted-foreground'
                     }`}
                   />
@@ -495,11 +505,21 @@ const PropertyReviewSection = ({
               }}
               aria-required="true"
               aria-invalid={Boolean(reviewFieldErrors.comment)}
-              className={`resize-none ${reviewFieldErrors.comment ? 'border-destructive ring-1 ring-destructive' : ''}`}
+              className={`resize-none bg-white ${
+                reviewFieldErrors.comment
+                  ? 'border-destructive ring-1 ring-destructive'
+                  : newReviewText.trim()
+                    ? 'border-primary ring-1 ring-primary/30'
+                    : ''
+              }`}
               rows={3}
             />
             {reviewFieldErrors.comment && <p className="text-xs text-destructive">{reviewFieldErrors.comment}</p>}
-            <Button onClick={handleSubmitReview} disabled={isSubmittingReview} className="gap-2">
+            <Button
+              onClick={handleSubmitReview}
+              disabled={isSubmittingReview}
+              className="gap-2 bg-primary text-white hover:bg-primary/90"
+            >
               <Send className="w-4 h-4" /> {isSubmittingReview ? 'Saving...' : 'Submit Review'}
             </Button>
           </div>

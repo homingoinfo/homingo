@@ -311,7 +311,7 @@ const Index = () => {
         )}
 
         {activeView === 'nearby' && (
-          <section className="mt-12 border-t border-border py-10 sm:py-12" aria-labelledby="how-homingo-works">
+          <section className="hidden mt-12 border-t border-border py-10 sm:py-12 lg:block" aria-labelledby="how-homingo-works">
             <div className="grid gap-8 md:grid-cols-[0.8fr_1.2fr] md:gap-12">
               <div>
                 <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary">A simpler search</p>

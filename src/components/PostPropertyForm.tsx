@@ -1196,32 +1196,32 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
       <Dialog open={isOpen} onOpenChange={onClose}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-2xl font-bold text-foreground text-center">
+            <DialogTitle className="text-2xl font-bold text-primary text-center">
               Sign Up to Post Property
             </DialogTitle>
-            <DialogDescription className="text-muted-foreground text-center mt-2">
+            <DialogDescription className="text-slate-600 text-center mt-2">
               You need to create an account or sign in to post your property on Homingo
             </DialogDescription>
           </DialogHeader>
           
           <div className="flex flex-col items-center gap-4 py-6">
-            <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center">
-              <LogIn className="w-8 h-8 text-primary" />
+            <div className="w-16 h-16 bg-primary rounded-full flex items-center justify-center">
+              <LogIn className="w-8 h-8 text-white" />
             </div>
-            <p className="text-sm text-muted-foreground text-center max-w-xs">
+            <p className="text-sm text-slate-600 text-center max-w-xs">
               Join thousands of property owners listing on Homingo. It's free and takes less than a minute!
             </p>
             <div className="flex flex-col sm:flex-row gap-3 w-full mt-2">
               <Button 
                 variant="outline" 
                 onClick={onClose}
-                className="flex-1"
+                className="flex-1 border-primary text-primary hover:bg-primary/5"
               >
                 Cancel
               </Button>
               <Button 
                 onClick={handleSignUp}
-                className="flex-1 gap-2"
+                className="flex-1 gap-2 bg-primary text-white hover:bg-primary/90"
               >
                 <LogIn className="w-4 h-4" />
                 Sign Up / Login
