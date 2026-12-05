@@ -158,11 +158,6 @@ const Auth = () => {
         return;
       }
 
-      if (mode === 'sign-in' && errorCode === 'network_error') {
-        setShowSignUpHint(true);
-        return;
-      }
-
       if (mode === 'sign-in' && errorCode === 'email_not_confirmed') {
         setShowResendConfirmation(true);
         showAuthToast({
