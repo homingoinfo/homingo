@@ -99,6 +99,8 @@ type Property = {
   facing: string | null;
   plot_area: string | null;
   star_rating: string | null;
+  latitude: number | null;
+  longitude: number | null;
 };
 
 type ChatLead = {
@@ -232,6 +234,7 @@ const AdminDashboard = () => {
     owner_phone: '',
   });
   const [propertyImages, setPropertyImages] = useState<string[]>([]);
+  const [propertyCoordinates, setPropertyCoordinates] = useState<{ lat: number; lng: number } | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
 
   // Leads
@@ -805,6 +808,11 @@ const AdminDashboard = () => {
       owner_phone: ownerPhone,
     });
     setPropertyImages(p.images || []);
+    setPropertyCoordinates(
+      typeof p.latitude === 'number' && typeof p.longitude === 'number'
+        ? { lat: p.latitude, lng: p.longitude }
+        : null,
+    );
   };
 
   const openAddProperty = () => {
@@ -819,6 +827,7 @@ const AdminDashboard = () => {
       owner_phone: '',
     });
     setPropertyImages([]);
+    setPropertyCoordinates(null);
     setListerUserSearch('');
     if (listerUsers.length === 0 && !listerUsersLoading) {
       void fetchListerUsers();
@@ -869,6 +878,8 @@ const AdminDashboard = () => {
       facing: propertyForm.facing || null,
       plot_area: propertyForm.plot_area || null,
       star_rating: propertyForm.star_rating || null,
+      latitude: propertyCoordinates?.lat ?? null,
+      longitude: propertyCoordinates?.lng ?? null,
     };
     if (propertyForm.owner_phone) {
       payload.contact_phone = `+91${propertyForm.owner_phone}`;
@@ -2467,14 +2478,35 @@ const AdminDashboard = () => {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label>City *</Label>
-                <Input value={propertyForm.city} onChange={e => setPropertyForm(prev => ({ ...prev, city: e.target.value }))} />
+                <Input
+                  value={propertyForm.city}
+                  onChange={event => {
+                    setPropertyCoordinates(null);
+                    setPropertyForm(prev => ({ ...prev, city: event.target.value }));
+                  }}
+                />
               </div>
               <div>
                 <Label>Area *</Label>
                 <LocationAutocompleteInput
                   value={propertyForm.area}
-                  onChange={area => setPropertyForm(prev => ({ ...prev, area }))}
-                  onSelect={suggestion => setPropertyForm(prev => ({ ...prev, area: suggestion.main_text }))}
+                  onChange={area => {
+                    setPropertyCoordinates(null);
+                    setPropertyForm(prev => ({ ...prev, area }));
+                  }}
+                  onSelect={suggestion => {
+                    setPropertyForm(prev => ({
+                      ...prev,
+                      area: suggestion.main_text,
+                      city: suggestion.city || prev.city,
+                      address: suggestion.mapLink ? suggestion.description : prev.address,
+                    }));
+                    setPropertyCoordinates(
+                      suggestion.lat !== undefined && suggestion.lng !== undefined
+                        ? { lat: suggestion.lat, lng: suggestion.lng }
+                        : null,
+                    );
+                  }}
                   city={propertyForm.city}
                   country="in"
                   placeholder="Search or type an area"
@@ -2628,8 +2660,23 @@ const AdminDashboard = () => {
               <Label>Address</Label>
               <LocationAutocompleteInput
                 value={propertyForm.address}
-                onChange={address => setPropertyForm(prev => ({ ...prev, address }))}
-                onSelect={suggestion => setPropertyForm(prev => ({ ...prev, address: suggestion.description }))}
+                onChange={address => {
+                  setPropertyCoordinates(null);
+                  setPropertyForm(prev => ({ ...prev, address }));
+                }}
+                onSelect={suggestion => {
+                  setPropertyForm(prev => ({
+                    ...prev,
+                    address: suggestion.description,
+                    area: suggestion.mapLink ? suggestion.main_text : prev.area,
+                    city: suggestion.city || prev.city,
+                  }));
+                  setPropertyCoordinates(
+                    suggestion.lat !== undefined && suggestion.lng !== undefined
+                      ? { lat: suggestion.lat, lng: suggestion.lng }
+                      : null,
+                  );
+                }}
                 city={propertyForm.city}
                 country="in"
                 placeholder="Search or type an address"

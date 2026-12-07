@@ -11,6 +11,74 @@ export interface PlaceSuggestion {
   place_id?: string;
   lat?: number;
   lng?: number;
+  city?: string;
+  mapLink?: boolean;
+}
+
+type ParsedGoogleMapsLink =
+  | { lat: number; lng: number }
+  | { query: string }
+  | { unsupported: true };
+
+const parseGoogleMapsLink = (value: string): ParsedGoogleMapsLink | null => {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+
+  const hostname = url.hostname.toLowerCase();
+  const isMapsLink = hostname === 'maps.app.goo.gl' ||
+    hostname === 'maps.google.com' ||
+    (hostname === 'goo.gl' && url.pathname.startsWith('/maps')) ||
+    ((hostname === 'google.com' || hostname.endsWith('.google.com')) && url.pathname.includes('/maps'));
+  if (!isMapsLink) return null;
+
+  const coordinateSources = [
+    url.hash,
+    url.pathname,
+    url.searchParams.get('q') || '',
+    url.searchParams.get('query') || '',
+    url.searchParams.get('ll') || '',
+    url.searchParams.get('center') || '',
+  ];
+  const coordinatePatterns = [
+    /@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/,
+    /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/i,
+    /(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/,
+  ];
+
+  for (const source of coordinateSources) {
+    for (const pattern of coordinatePatterns) {
+      const match = source.match(pattern);
+      if (!match) continue;
+      const lat = Number(match[1]);
+      const lng = Number(match[2]);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+        return { lat, lng };
+      }
+    }
+  }
+
+  const query = url.searchParams.get('query') ||
+    url.searchParams.get('q') ||
+    url.pathname.match(/\/maps\/place\/([^/]+)/i)?.[1]?.replace(/\+/g, ' ');
+  if (query) {
+    try {
+      return { query: decodeURIComponent(query).replace(/\+/g, ' ').trim() };
+    } catch {
+      return { query: query.replace(/\+/g, ' ').trim() };
+    }
+  }
+
+  return { unsupported: true };
+};
+
+interface ReverseGeocodeResponse {
+  name?: string;
+  display_name?: string;
+  address?: Record<string, string>;
 }
 
 interface PhotonFeature {
@@ -62,10 +130,12 @@ const LocationAutocompleteInput = ({
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [pasteError, setPasteError] = useState<string | null>(null);
   const placesLibraryRef = useRef<google.maps.PlacesLibrary | null>(null);
   const predictionRef = useRef(new Map<string, google.maps.places.PlacePrediction>());
   const sessionTokenRef = useRef<google.maps.places.AutocompleteSessionToken | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pasteRequestRef = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -201,6 +271,8 @@ const LocationAutocompleteInput = ({
   }, [fetchGoogle, fetchPhoton]);
 
   const handleChange = (v: string) => {
+    pasteRequestRef.current += 1;
+    setPasteError(null);
     onChange(v);
     fetchSuggestions(v);
   };
@@ -247,12 +319,98 @@ const LocationAutocompleteInput = ({
     });
   };
 
+  const handlePaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
+    const pastedText = event.clipboardData.getData('text').trim();
+    const parsedLink = parseGoogleMapsLink(pastedText);
+    if (!parsedLink) return;
+
+    event.preventDefault();
+    setPasteError(null);
+    setOpen(false);
+    setSuggestions([]);
+    setLoading(true);
+    const requestId = ++pasteRequestRef.current;
+
+    const resolveLink = async () => {
+      try {
+        if ('lat' in parsedLink) {
+          const params = new URLSearchParams({
+            format: 'jsonv2',
+            lat: String(parsedLink.lat),
+            lon: String(parsedLink.lng),
+            zoom: '18',
+            addressdetails: '1',
+          });
+          const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${params.toString()}`, {
+            headers: { 'Accept-Language': 'en' },
+          });
+          if (!response.ok) throw new Error(`Reverse geocoding returned ${response.status}.`);
+          if (requestId !== pasteRequestRef.current) return;
+
+          const result = await response.json() as ReverseGeocodeResponse;
+          const address = result.address || {};
+          const city = address.city || address.town || address.municipality ||
+            address.state_district || address.county || '';
+          const area = [
+            address.suburb,
+            address.neighbourhood,
+            address.locality,
+            address.quarter,
+            address.residential,
+            address.city_district,
+            address.road,
+            result.name,
+          ].find(part => part && part.toLowerCase() !== city.toLowerCase()) || '';
+          if (!area && !city) throw new Error('No locality was found for these coordinates.');
+
+          const suggestion: PlaceSuggestion = {
+            description: result.display_name || [area, city].filter(Boolean).join(', '),
+            main_text: area || city,
+            secondary_text: city || undefined,
+            lat: parsedLink.lat,
+            lng: parsedLink.lng,
+            city: city || undefined,
+            mapLink: true,
+          };
+          onChange(suggestion.main_text);
+          onSelect?.(suggestion);
+          return;
+        }
+
+        if ('query' in parsedLink) {
+          const [googleResults, photonResults] = await Promise.all([
+            fetchGoogle(parsedLink.query),
+            fetchPhoton(parsedLink.query),
+          ]);
+          if (requestId !== pasteRequestRef.current) return;
+          const suggestion = googleResults[0] || photonResults[0];
+          if (!suggestion) throw new Error('No location suggestion was found for this map link.');
+          handleSelect({ ...suggestion, mapLink: true });
+          return;
+        }
+
+        throw new Error('This short Google Maps link does not include readable location details.');
+      } catch (error) {
+        if (requestId !== pasteRequestRef.current) return;
+        console.error('Could not resolve pasted Google Maps link:', error);
+        setPasteError(
+          'Could not read this map link. Paste a full Google Maps link or type the location.',
+        );
+      } finally {
+        if (requestId === pasteRequestRef.current) setLoading(false);
+      }
+    };
+
+    void resolveLink();
+  };
+
   return (
     <div ref={containerRef} className="relative">
       <Input
         id={id}
         value={value}
         onChange={(e) => handleChange(e.target.value)}
+        onPaste={handlePaste}
         onFocus={() => {
           if (suggestions.length > 0) setOpen(true);
           else if (value.length >= 2) fetchSuggestions(value);
@@ -264,6 +422,11 @@ const LocationAutocompleteInput = ({
         aria-describedby={ariaDescribedBy}
         autoComplete="off"
       />
+      {pasteError && (
+        <p role="status" className="mt-1 text-xs text-destructive">
+          {pasteError}
+        </p>
+      )}
       {loading && (
         <Loader2 className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 animate-spin text-muted-foreground" />
       )}
