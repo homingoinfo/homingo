@@ -44,6 +44,7 @@ const Sitemap = lazy(() => import("./pages/Sitemap"));
 const Tools = lazy(() => import("./pages/Tools"));
 
 const queryClient = new QueryClient();
+const PROPERTY_RESUME_ROUTE_KEY = "homingo:resume-property-route";
 
 const AnalyticsRouteTracker = () => {
   const { pathname } = useLocation();
@@ -94,6 +95,63 @@ const AnalyticsRouteTracker = () => {
       page_title: document.title,
     });
   }, [pathname]);
+
+  return null;
+};
+
+const PropertyRouteResume = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const currentRouteRef = useRef(`${location.pathname}${location.search}${location.hash}`);
+  const checkedResumeRouteRef = useRef(false);
+
+  useEffect(() => {
+    const currentRoute = `${location.pathname}${location.search}${location.hash}`;
+    currentRouteRef.current = currentRoute;
+
+    if (!checkedResumeRouteRef.current) {
+      checkedResumeRouteRef.current = true;
+      if (location.pathname === "/" && !location.search && !location.hash) {
+        try {
+          const resumeRoute = window.sessionStorage.getItem(PROPERTY_RESUME_ROUTE_KEY);
+          if (resumeRoute?.startsWith("/property/") && !resumeRoute.startsWith("//")) {
+            window.sessionStorage.removeItem(PROPERTY_RESUME_ROUTE_KEY);
+            navigate(resumeRoute, { replace: true });
+            return;
+          }
+        } catch (error) {
+          console.warn("Could not restore the last property page:", error);
+        }
+      }
+    }
+
+    try {
+      window.sessionStorage.removeItem(PROPERTY_RESUME_ROUTE_KEY);
+    } catch (error) {
+      console.warn("Could not clear the saved property route:", error);
+    }
+  }, [location.hash, location.pathname, location.search, navigate]);
+
+  useEffect(() => {
+    const savePropertyRoute = () => {
+      if (document.visibilityState !== "hidden") return;
+      const currentRoute = currentRouteRef.current;
+      if (!currentRoute.startsWith("/property/")) return;
+
+      try {
+        window.sessionStorage.setItem(PROPERTY_RESUME_ROUTE_KEY, currentRoute);
+      } catch (error) {
+        console.warn("Could not save the current property route:", error);
+      }
+    };
+
+    document.addEventListener("visibilitychange", savePropertyRoute);
+    window.addEventListener("pagehide", savePropertyRoute);
+    return () => {
+      document.removeEventListener("visibilitychange", savePropertyRoute);
+      window.removeEventListener("pagehide", savePropertyRoute);
+    };
+  }, []);
 
   return null;
 };
@@ -260,6 +318,7 @@ const App = () => (
       <Toaster />
       <Sonner />
       <BrowserRouter>
+        <PropertyRouteResume />
         <AnalyticsRouteTracker />
         <AuthProvider>
           <SavedPropertiesProvider>

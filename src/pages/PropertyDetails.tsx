@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { 
-  ArrowLeft, 
   Heart, 
   Share2, 
   MapPin, 
@@ -52,47 +51,9 @@ import { usePremiumLimits } from '@/hooks/usePremiumLimits';
 import { PREMIUM_COMING_SOON } from '@/data/premiumPlans';
 import { getRoommateNeedLabel } from '@/lib/roommate';
 import { formatCityName } from '@/lib/locations';
+import logo from '@/assets/logo.png';
 
 const SAVED_PROPERTIES_STORAGE_KEY = 'saved-properties';
-const propertyViewRequests = new Map<string, Promise<number | null>>();
-
-const recordPropertyViewOnce = (propertyId: string): Promise<number | null> => {
-  const viewKey = `property-view-recorded:${propertyId}`;
-
-  try {
-    if (window.sessionStorage.getItem(viewKey)) return Promise.resolve(null);
-  } catch (storageError) {
-    console.warn('Could not deduplicate this property view for the browser session:', storageError);
-  }
-
-  const pendingRequest = propertyViewRequests.get(viewKey);
-  if (pendingRequest) return pendingRequest;
-
-  const request = (async () => {
-    try {
-      const { data, error } = await supabase.rpc('increment_property_view', {
-        _property_id: propertyId,
-      });
-      if (error) throw error;
-
-      if (typeof data === 'number') {
-        try {
-          window.sessionStorage.setItem(viewKey, '1');
-        } catch (storageError) {
-          console.warn('Could not save this property view in the browser session:', storageError);
-        }
-        return data;
-      }
-
-      return null;
-    } finally {
-      propertyViewRequests.delete(viewKey);
-    }
-  })();
-
-  propertyViewRequests.set(viewKey, request);
-  return request;
-};
 
 const useSavedProperties = () => {
   const [savedIds, setSavedIds] = useState<Set<string>>(() => {
@@ -158,6 +119,7 @@ const PropertyDetails = () => {
   const [ownerProfile, setOwnerProfile] = useState<{ name: string | null; avatar_url: string | null; phone: string | null; verified: boolean | null } | null>(null);
   const [propertyOwnerId, setPropertyOwnerId] = useState<string | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const recordedViewForIdRef = useRef<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [dbProperty, setDbProperty] = useState<any>(null);
   const [contactAccessBlocked, setContactAccessBlocked] = useState(false);
@@ -178,15 +140,22 @@ const PropertyDetails = () => {
   useEffect(() => {
     let active = true;
     const recordView = (propertyId: string) => {
-      void recordPropertyViewOnce(propertyId)
-        .then((viewsCount) => {
-          if (active && typeof viewsCount === 'number') {
+      if (recordedViewForIdRef.current === propertyId) return;
+      recordedViewForIdRef.current = propertyId;
+
+      void supabase.rpc('increment_property_view', { _property_id: propertyId })
+        .then(({ data, error }) => {
+          if (error) throw error;
+          if (active && typeof data === 'number') {
             setDbProperty((current: typeof dbProperty) =>
-              current?.id === propertyId ? { ...current, viewsCount } : current
+              current?.id === propertyId ? { ...current, viewsCount: data } : current
             );
           }
         })
         .catch((error) => {
+          if (recordedViewForIdRef.current === propertyId) {
+            recordedViewForIdRef.current = null;
+          }
           console.error('Could not record property view:', error);
         });
     };
@@ -842,11 +811,13 @@ const PropertyDetails = () => {
         <div className="container mx-auto px-4">
           <div className="flex items-center justify-between h-14">
             <button
+              type="button"
               onClick={() => navigate('/')}
+              aria-label="Homingo home"
               className="flex items-center gap-2 text-foreground hover:text-primary transition-colors"
             >
-              <ArrowLeft className="w-5 h-5" />
-              <span className="font-medium">Back</span>
+              <img src={logo} alt="" className="h-9 w-9 rounded-lg object-cover" />
+              <span className="text-lg font-bold">Homingo</span>
             </button>
             <div className="flex items-center gap-2">
               <button
@@ -882,7 +853,7 @@ const PropertyDetails = () => {
                   loading="eager"
                   fetchPriority="high"
                   decoding="async"
-                  className={`h-full w-full object-cover transition-all ${isGated && currentImageIndex > 0 ? 'blur-lg' : ''}`}
+                  className={`h-full w-full object-contain transition-all ${isGated && currentImageIndex > 0 ? 'blur-lg' : ''}`}
                 />
               ) : (
                 <div role="img" aria-label="No property photos have been added" className="flex h-full flex-col items-center justify-center gap-3 bg-secondary text-primary/55">
@@ -950,7 +921,7 @@ const PropertyDetails = () => {
                     onClick={() => setCurrentImageIndex(index)}
                     aria-label={`View property photo ${index + 1}`}
                     aria-current={index === currentImageIndex}
-                    className={`h-16 w-20 flex-shrink-0 overflow-hidden rounded-md border-2 transition-colors ${
+                    className={`h-16 w-20 flex-shrink-0 overflow-hidden rounded-md border-2 bg-muted transition-colors ${
                       index === currentImageIndex ? 'border-primary' : 'border-transparent'
                     }`}
                   >
@@ -959,7 +930,7 @@ const PropertyDetails = () => {
                       alt=""
                       loading="lazy"
                       decoding="async"
-                      className={`h-full w-full object-cover ${isGated && index > 0 ? 'blur-md' : ''}`}
+                      className={`h-full w-full object-contain ${isGated && index > 0 ? 'blur-md' : ''}`}
                     />
                   </button>
                 ))}

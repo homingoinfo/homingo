@@ -1732,8 +1732,8 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, onDraftSaved, draf
             {(images.length > 0 || isProcessingImages) && (
               <div className="flex flex-wrap gap-3">
                 {images.map((image, index) => (
-                  <div key={index} className="relative w-20 h-20 rounded-lg overflow-hidden group">
-                    <img src={image} alt={`Property ${index + 1}`} className="w-full h-full object-cover" />
+                  <div key={index} className="relative w-20 h-20 rounded-lg overflow-hidden bg-muted group">
+                    <img src={image} alt={`Property ${index + 1}`} className="w-full h-full object-contain" />
                     <button
                       type="button"
                       onClick={() => removeImage(index)}

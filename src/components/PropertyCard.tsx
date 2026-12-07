@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { Heart, MapPin, Bed, Bath, Square, Star, Zap, Sparkles, User, Eye, ArrowRight, Home } from 'lucide-react';
 import { Property } from '@/types/property';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -25,6 +25,11 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
   const { toast } = useToast();
   const { savedIds, pendingIds, isLoading: isLoadingSaved, storageMode, toggleSaved } = useSavedProperties();
   const [showAIViewer, setShowAIViewer] = useState(false);
+  const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const imageUrls = useMemo(() => {
+    const listingImages = property.images?.filter(Boolean) ?? [];
+    return listingImages.length > 0 ? listingImages : property.image ? [property.image] : [];
+  }, [property.image, property.images]);
   const ownerProfileQuery = useQuery({
     queryKey: ['property-owner-profile', property.userId],
     queryFn: async () => {
@@ -67,6 +72,13 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
       if (posterGender === 'female') return 'Female · Need roommate';
       return 'Need roommate';
     }
+    if (propertyType === 'pg') {
+      const tenantType = property.tenantType?.trim().toLowerCase().replace(/[\s-]+/g, '_');
+      if (tenantType === 'boys' || tenantType === 'male') return 'Boys PG';
+      if (tenantType === 'girls' || tenantType === 'female') return 'Girls PG';
+      if (tenantType === 'co_living') return 'Co-living';
+      return 'PG';
+    }
     if (property.type === 'BHK' && property.bhk) {
       return `${property.bhk}BHK`;
     }
@@ -79,7 +91,7 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
       case 'roommate':
         return 'border-primary bg-primary text-primary-foreground';
       case 'pg':
-        return 'border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-100';
+        return 'border-primary bg-primary text-primary-foreground';
       case 'commercial':
         return 'border-violet-200 bg-violet-50 text-violet-900 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-100';
       case 'plot':
@@ -96,6 +108,18 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
   const availableDate = property.availableDate && Number.isFinite(Date.parse(property.availableDate))
     ? new Date(property.availableDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
     : null;
+
+  useEffect(() => {
+    setCurrentImageIndex(0);
+    if (imageUrls.length < 2) return;
+
+    const interval = window.setInterval(() => {
+      if (!document.hidden) {
+        setCurrentImageIndex((current) => (current + 1) % imageUrls.length);
+      }
+    }, 3500);
+    return () => window.clearInterval(interval);
+  }, [imageUrls, property.id]);
 
   const handleSave = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -153,23 +177,31 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
         }`}
       >
       {/* Image Container */}
-      <div className="relative aspect-[4/3] overflow-hidden">
+      <div className="relative aspect-[4/3] overflow-hidden bg-muted">
         <button
           type="button"
           onClick={handleClick}
           aria-label={`View details for ${property.title}`}
           className="absolute inset-0 z-0 h-full w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
         >
-          {property.image ? (
-            <img
-              src={property.image}
-              alt=""
+          {imageUrls.length > 0 ? (
+            <div
               aria-hidden="true"
-              loading={prioritizeImage ? 'eager' : 'lazy'}
-              fetchPriority={prioritizeImage ? 'high' : undefined}
-              decoding={prioritizeImage ? 'sync' : 'async'}
-              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-            />
+              className="flex h-full w-full transition-transform duration-700 ease-in-out motion-reduce:transition-none"
+              style={{ transform: `translateX(-${currentImageIndex * 100}%)` }}
+            >
+              {imageUrls.map((imageUrl, index) => (
+                <img
+                  key={`${imageUrl}-${index}`}
+                  src={imageUrl}
+                  alt=""
+                  loading={index === currentImageIndex && prioritizeImage ? 'eager' : 'lazy'}
+                  fetchPriority={index === currentImageIndex && prioritizeImage ? 'high' : undefined}
+                  decoding={index === currentImageIndex && prioritizeImage ? 'sync' : 'async'}
+                  className="h-full w-full flex-none object-contain transition-transform duration-300 group-hover:scale-[1.02]"
+                />
+              ))}
+            </div>
           ) : (
             <div
               role="img"
@@ -292,7 +324,7 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
               {ownerProfile?.name || 'Owner'}
             </span>
           </div>
-          <button type="button" onClick={handleClick} className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <button type="button" onClick={handleClick} className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
             View details <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
