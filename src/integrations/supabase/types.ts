@@ -49,6 +49,7 @@ export type Database = {
           expires_at: string
           id: string
           image_url: string | null
+          image_urls: string[]
           is_active: boolean
           link_url: string | null
           placement: string
@@ -67,6 +68,7 @@ export type Database = {
           expires_at: string
           id?: string
           image_url?: string | null
+          image_urls?: string[]
           is_active?: boolean
           link_url?: string | null
           placement?: string
@@ -85,6 +87,7 @@ export type Database = {
           expires_at?: string
           id?: string
           image_url?: string | null
+          image_urls?: string[]
           is_active?: boolean
           link_url?: string | null
           placement?: string

@@ -6,6 +6,7 @@ import { useBoostedUsers } from '@/hooks/useBoostedUsers';
 import { supabase } from '@/integrations/supabase/client';
 import { Badge } from '@/components/ui/badge';
 import { Megaphone, ExternalLink } from 'lucide-react';
+import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '@/components/ui/carousel';
 
 interface FeaturedPropertiesProps {
   properties: Property[];
@@ -17,6 +18,7 @@ type Promotion = {
   title: string;
   description: string | null;
   image_url: string | null;
+  image_urls: string[] | null;
   link_url: string | null;
   placement: string;
   row_position: number | null;
@@ -24,38 +26,62 @@ type Promotion = {
   display_order: number;
 };
 
-const PromotionCard = ({ promo }: { promo: Promotion }) => (
-  <div className="relative overflow-hidden rounded-lg border border-border bg-card shadow-card transition-colors hover:border-primary/30 group">
-    {promo.image_url ? (
-      <img src={promo.image_url} alt={promo.title} className="w-full h-48 object-cover" />
-    ) : (
-      <div className="w-full h-48 bg-muted flex items-center justify-center">
-        <Megaphone className="w-9 h-9 text-muted-foreground" />
+const PromotionCard = ({ promo }: { promo: Promotion }) => {
+  const images = promo.image_urls?.length ? promo.image_urls : promo.image_url ? [promo.image_url] : [];
+
+  return (
+    <div className="relative overflow-hidden rounded-lg border border-border bg-card shadow-card transition-colors hover:border-primary/30 group">
+      {images.length ? (
+        <Carousel opts={{ loop: images.length > 1 }} className="w-full">
+          <CarouselContent>
+            {images.map((image, index) => (
+              <CarouselItem key={`${image}-${index}`}>
+                <img
+                  src={image}
+                  alt={`${promo.title} image ${index + 1}`}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-48 w-full object-cover"
+                />
+              </CarouselItem>
+            ))}
+          </CarouselContent>
+          {images.length > 1 && (
+            <>
+              <CarouselPrevious className="left-2" />
+              <CarouselNext className="right-2" />
+            </>
+          )}
+        </Carousel>
+      ) : (
+        <div className="flex h-48 items-center justify-center bg-muted">
+          <Megaphone className="h-9 w-9 text-muted-foreground" />
+        </div>
+      )}
+      <div className="absolute left-2 top-2">
+        <Badge className="gap-1 bg-primary text-xs font-bold text-primary-foreground">
+          <Megaphone className="h-3 w-3" /> Promoted
+        </Badge>
       </div>
-    )}
-    <div className="absolute top-2 left-2">
-      <Badge className="bg-primary text-primary-foreground text-xs font-bold gap-1">
-        <Megaphone className="w-3 h-3" /> Promoted
-      </Badge>
+      <div className="p-4">
+        <h3 className="line-clamp-1 font-bold text-foreground">{promo.title}</h3>
+        {promo.description && (
+          <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{promo.description}</p>
+        )}
+        {promo.link_url && (
+          <a
+            href={promo.link_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+          >
+            Learn More <ExternalLink className="h-3 w-3" />
+          </a>
+        )}
+      </div>
     </div>
-    <div className="p-4">
-      <h3 className="font-bold text-foreground line-clamp-1">{promo.title}</h3>
-      {promo.description && (
-        <p className="text-sm text-muted-foreground line-clamp-2 mt-1">{promo.description}</p>
-      )}
-      {promo.link_url && (
-        <a
-          href={promo.link_url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-sm text-primary font-medium mt-2 hover:underline"
-        >
-          Learn More <ExternalLink className="w-3 h-3" />
-        </a>
-      )}
-    </div>
-  </div>
-);
+  );
+};
 
 const FeaturedProperties = ({ properties, onFeaturedPropertyIdsChange }: FeaturedPropertiesProps) => {
   const [currentPage, setCurrentPage] = useState(1);
@@ -75,7 +101,7 @@ const FeaturedProperties = ({ properties, onFeaturedPropertyIdsChange }: Feature
       const [featRes, premRes, promoRes] = await Promise.all([
         supabase.from('featured_properties').select('property_id, display_order').eq('is_active', true).order('display_order', { ascending: true }),
         supabase.from('premium_orders').select('user_id').eq('status', 'paid'),
-        supabase.from('admin_promotions').select('*').eq('is_active', true).eq('placement', 'homepage_featured').order('display_order', { ascending: true }),
+        supabase.from('admin_promotions').select('id, title, description, image_url, image_urls, link_url, placement, row_position, column_position, display_order').eq('is_active', true).eq('placement', 'homepage_featured').order('display_order', { ascending: true }),
       ]);
 
       if (featRes.data) {

@@ -1103,7 +1103,7 @@ const AdminDashboard = () => {
       console.error('Failed to send admin invitation:', error);
       toast({
         title: 'Could not send admin invitation',
-        description: error instanceof Error ? error.message : 'Please try again.',
+        description: getAdminErrorMessage(error),
         variant: 'destructive',
       });
     } finally {

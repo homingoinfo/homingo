@@ -127,6 +127,11 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
     navigate(`/property/${property.id}`, { state: { property } });
   };
 
+  const handleCardClick = (event: React.MouseEvent<HTMLElement>) => {
+    if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea')) return;
+    handleClick();
+  };
+
   const handleAIClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     setShowAIViewer(true);
@@ -142,34 +147,43 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
   return (
     <>
       <article
-        className={`group bg-card rounded-xl overflow-hidden border border-border shadow-card hover:border-primary/30 hover:shadow-card-hover transition-[box-shadow,border-color] duration-200 ${
+        onClick={handleCardClick}
+        className={`group cursor-pointer bg-card rounded-xl overflow-hidden border border-border shadow-card hover:border-primary/30 hover:shadow-card-hover transition-[box-shadow,border-color] duration-200 ${
           isBoosted ? 'border-primary/40' : ''
         }`}
       >
       {/* Image Container */}
       <div className="relative aspect-[4/3] overflow-hidden">
-        {property.image ? (
-          <img
-            src={property.image}
-            alt={property.title}
-            loading={prioritizeImage ? 'eager' : 'lazy'}
-            fetchPriority={prioritizeImage ? 'high' : undefined}
-            decoding={prioritizeImage ? 'sync' : 'async'}
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-          />
-        ) : (
-          <div
-            role="img"
-            aria-label="No property photo"
-            className="flex h-full w-full items-center justify-center bg-secondary text-primary/55"
-          >
-            <Home className="h-10 w-10" aria-hidden="true" />
-          </div>
-        )}
+        <button
+          type="button"
+          onClick={handleClick}
+          aria-label={`View details for ${property.title}`}
+          className="absolute inset-0 z-0 h-full w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+        >
+          {property.image ? (
+            <img
+              src={property.image}
+              alt=""
+              aria-hidden="true"
+              loading={prioritizeImage ? 'eager' : 'lazy'}
+              fetchPriority={prioritizeImage ? 'high' : undefined}
+              decoding={prioritizeImage ? 'sync' : 'async'}
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+            />
+          ) : (
+            <div
+              role="img"
+              aria-label="No property photo"
+              className="flex h-full w-full items-center justify-center bg-secondary text-primary/55"
+            >
+              <Home className="h-10 w-10" aria-hidden="true" />
+            </div>
+          )}
+        </button>
         
         {/* Boost Badge */}
         {isBoosted && (
-          <div className="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary text-primary-foreground shadow-sm">
+          <div className="pointer-events-none absolute top-3 left-3 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary text-primary-foreground shadow-sm">
             <Zap className="w-3.5 h-3.5 fill-current" />
             <span className="text-xs font-semibold">Boosted</span>
           </div>
@@ -177,14 +191,14 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
         
         {/* Featured Star Badge */}
         {(showFeaturedBadge || property.isFeatured) && (
-          <div className={`absolute ${isBoosted ? 'top-12' : 'top-3'} left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 text-amber-900 border border-amber-200`}>
+          <div className={`pointer-events-none absolute ${isBoosted ? 'top-12' : 'top-3'} left-3 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 text-amber-900 border border-amber-200`}>
             <Star className="w-3.5 h-3.5 fill-white" />
             <span className="text-xs font-semibold">Featured</span>
           </div>
         )}
 
         {/* Property Type Badge with Color */}
-        <span className={`absolute ${getTypeBadgeTopClass()} left-3 px-2.5 py-1 rounded-md border text-xs font-semibold ${getTypeBadgeClassName()}`}>
+        <span className={`pointer-events-none absolute ${getTypeBadgeTopClass()} left-3 z-10 px-2.5 py-1 rounded-md border text-xs font-semibold ${getTypeBadgeClassName()}`}>
           {getBadgeText()}
         </span>
 
@@ -193,7 +207,7 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
           onClick={handleSave}
           disabled={isSaving}
           aria-label={isSaved ? 'Remove from saved properties' : 'Save property'}
-          className="absolute top-3 right-3 w-8 h-8 rounded-full border border-border bg-card/95 flex items-center justify-center hover:bg-card transition-colors"
+          className="absolute top-3 right-3 z-10 w-8 h-8 rounded-full border border-border bg-card/95 flex items-center justify-center hover:bg-card transition-colors"
         >
           <Heart
             className={`w-4 h-4 transition-colors ${
@@ -205,14 +219,14 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
         {/* AI Viewer Button */}
         {property.image && <button
           onClick={handleAIClick}
-          className="absolute top-3 right-12 w-8 h-8 rounded-full border border-border bg-card/95 flex items-center justify-center hover:border-primary/40 transition-colors shadow-sm"
+          className="absolute top-3 right-12 z-10 w-8 h-8 rounded-full border border-border bg-card/95 flex items-center justify-center hover:border-primary/40 transition-colors shadow-sm"
           title="AI Property Insights"
         >
           <Sparkles className="w-4 h-4 text-primary" />
         </button>}
 
         {/* Price Tag */}
-        <div className="absolute bottom-3 left-3 px-3 py-1.5 rounded-md bg-card/95 border border-border shadow-sm">
+        <div className="pointer-events-none absolute bottom-3 left-3 z-10 px-3 py-1.5 rounded-md bg-card/95 border border-border shadow-sm">
           <span className="text-foreground font-semibold">
             {formatPrice(property.price)}{property.priceUnit === 'mo' ? '/mo' : ''}
           </span>

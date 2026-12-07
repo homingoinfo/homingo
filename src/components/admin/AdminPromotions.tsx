@@ -21,6 +21,7 @@ type Promotion = {
   title: string;
   description: string | null;
   image_url: string | null;
+  image_urls: string[] | null;
   link_url: string | null;
   placement: string;
   row_position: number | null;
@@ -45,6 +46,10 @@ const PLACEMENTS = [
 const formatDate = (d: string) =>
   new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
+const MAX_IMAGES = 5;
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
 const AdminPromotions = () => {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -56,10 +61,11 @@ const AdminPromotions = () => {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [selectedImageFiles, setSelectedImageFiles] = useState<File[]>([]);
   const [form, setForm] = useState({
     title: '',
     description: '',
-    image_url: '',
+    image_urls: [] as string[],
     link_url: '',
     placement: 'homepage_featured',
     row_position: '1',
@@ -74,7 +80,11 @@ const AdminPromotions = () => {
       .from('admin_promotions')
       .select('*')
       .order('display_order', { ascending: true });
-    if (!error && data) setPromotions(data as any);
+    if (error) {
+      toast({ title: 'Could not load promotional posts', description: error.message, variant: 'destructive' });
+    } else {
+      setPromotions(data as Promotion[]);
+    }
     setLoading(false);
   };
 
@@ -82,12 +92,34 @@ const AdminPromotions = () => {
 
   const resetForm = () => {
     setForm({
-      title: '', description: '', image_url: '', link_url: '',
+      title: '', description: '', image_urls: [], link_url: '',
       placement: 'homepage_featured', row_position: '1', column_position: '1',
       display_order: '0', display_days: '7',
     });
+    setSelectedImageFiles([]);
     setEditingId(null);
     setShowForm(false);
+  };
+
+  const handleImageSelection = (fileList: FileList | null) => {
+    if (!fileList?.length) return;
+
+    const files = Array.from(fileList);
+    if (form.image_urls.length + selectedImageFiles.length + files.length > MAX_IMAGES) {
+      toast({ title: 'Maximum 5 images', description: 'Remove an image before adding more.', variant: 'destructive' });
+      return;
+    }
+    const invalidFile = files.find((file) => !ALLOWED_IMAGE_TYPES.has(file.type) || file.size > MAX_IMAGE_SIZE);
+    if (invalidFile) {
+      toast({
+        title: 'Unsupported image',
+        description: 'Upload JPEG, PNG, or WebP images no larger than 5 MB each.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setSelectedImageFiles((current) => [...current, ...files]);
   };
 
   const handleSave = async () => {
@@ -97,56 +129,79 @@ const AdminPromotions = () => {
     }
     setSaving(true);
 
-    const days = parseInt(form.display_days) || 7;
-    const startsAt = new Date().toISOString();
-    const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    const uploadedPaths: string[] = [];
+    try {
+      if (selectedImageFiles.length && !user?.id) {
+        throw new Error('Sign in before uploading promotional images.');
+      }
 
-    const payload = {
-      title: form.title.trim(),
-      description: form.description.trim() || null,
-      image_url: form.image_url.trim() || null,
-      link_url: form.link_url.trim() || null,
-      placement: form.placement,
-      row_position: parseInt(form.row_position) || 1,
-      column_position: parseInt(form.column_position) || 1,
-      display_order: parseInt(form.display_order) || 0,
-      display_days: days,
-      starts_at: startsAt,
-      expires_at: expiresAt,
-      is_active: true,
-      created_by: user?.id || null,
-    };
+      const uploadedUrls: string[] = [];
+      for (const file of selectedImageFiles) {
+        const extension = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1];
+        const storagePath = `promotions/${user!.id}/${crypto.randomUUID()}.${extension}`;
+        const { data, error } = await supabase.storage
+          .from('avatars')
+          .upload(storagePath, file, { cacheControl: '3600', contentType: file.type, upsert: false });
+        if (error) throw new Error(error.message);
 
-    let error;
-    if (editingId) {
-      // When editing, recalculate expiry from now
-      const { error: e } = await supabase
-        .from('admin_promotions')
-        .update({ ...payload, updated_at: new Date().toISOString() })
-        .eq('id', editingId);
-      error = e;
-    } else {
-      const { error: e } = await supabase
-        .from('admin_promotions')
-        .insert(payload);
-      error = e;
-    }
+        uploadedPaths.push(data.path);
+        uploadedUrls.push(supabase.storage.from('avatars').getPublicUrl(data.path).data.publicUrl);
+      }
 
-    if (error) {
-      toast({ title: 'Error', description: error.message, variant: 'destructive' });
-    } else {
+      const imageUrls = [...form.image_urls, ...uploadedUrls];
+      const days = parseInt(form.display_days) || 7;
+      const startsAt = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+      const payload = {
+        title: form.title.trim(),
+        description: form.description.trim() || null,
+        image_urls: imageUrls,
+        image_url: imageUrls[0] || null,
+        link_url: form.link_url.trim() || null,
+        placement: form.placement,
+        row_position: parseInt(form.row_position) || 1,
+        column_position: parseInt(form.column_position) || 1,
+        display_order: parseInt(form.display_order) || 0,
+        display_days: days,
+        starts_at: startsAt,
+        expires_at: expiresAt,
+        is_active: true,
+        created_by: user?.id || null,
+      };
+
+      const { error } = editingId
+        ? await supabase
+          .from('admin_promotions')
+          .update({ ...payload, updated_at: new Date().toISOString() })
+          .eq('id', editingId)
+        : await supabase.from('admin_promotions').insert(payload);
+      if (error) throw new Error(error.message);
+
+      uploadedPaths.length = 0;
       toast({ title: editingId ? 'Updated' : 'Created', description: 'Promotional post saved' });
       resetForm();
       fetchPromotions();
+    } catch (error: unknown) {
+      if (uploadedPaths.length) {
+        const { error: cleanupError } = await supabase.storage.from('avatars').remove(uploadedPaths);
+        if (cleanupError) console.error('Could not clean up uploaded promotion images:', cleanupError);
+      }
+      const description = error instanceof Error
+        ? error.message
+        : typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
+          ? error.message
+          : 'An unexpected error occurred while saving the post.';
+      toast({ title: 'Error', description, variant: 'destructive' });
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   const handleEdit = (p: Promotion) => {
     setForm({
       title: p.title,
       description: p.description || '',
-      image_url: p.image_url || '',
+      image_urls: p.image_urls?.length ? p.image_urls : p.image_url ? [p.image_url] : [],
       link_url: p.link_url || '',
       placement: p.placement,
       row_position: String(p.row_position || 1),
@@ -154,6 +209,7 @@ const AdminPromotions = () => {
       display_order: String(p.display_order),
       display_days: String(p.display_days),
     });
+    setSelectedImageFiles([]);
     setEditingId(p.id);
     setShowForm(true);
   };
@@ -256,12 +312,53 @@ const AdminPromotions = () => {
               <Textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Post details..." rows={3} />
             </div>
             <div>
-              <Label>Image URL</Label>
-              <div className="flex gap-2">
-                <Input value={form.image_url} onChange={e => setForm({ ...form, image_url: e.target.value })} placeholder="https://..." className="flex-1" />
-                {form.image_url && (
-                  <img src={form.image_url} alt="preview" className="w-12 h-12 rounded-lg object-cover border" />
-                )}
+              <Label htmlFor="promotion-images">Images (up to 5)</Label>
+              <Input
+                id="promotion-images"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                disabled={saving || form.image_urls.length + selectedImageFiles.length >= MAX_IMAGES}
+                onChange={(event) => {
+                  handleImageSelection(event.target.files);
+                  event.target.value = '';
+                }}
+              />
+              <p className="mt-1 text-xs text-muted-foreground">JPEG, PNG, or WebP; up to 5 MB per image.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {form.image_urls.map((url, index) => (
+                  <div key={url} className="relative">
+                    <img src={url} alt={`Promotion image ${index + 1}`} className="h-16 w-16 rounded-lg border object-cover" />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      className="absolute -right-2 -top-2 h-6 w-6 rounded-full p-0"
+                      aria-label={`Remove image ${index + 1}`}
+                      onClick={() => setForm((current) => ({
+                        ...current,
+                        image_urls: current.image_urls.filter((_, imageIndex) => imageIndex !== index),
+                      }))}
+                    >
+                      ×
+                    </Button>
+                  </div>
+                ))}
+                {selectedImageFiles.map((file, index) => (
+                  <div key={`${file.name}-${index}`} className="relative flex h-16 w-24 items-center rounded-lg border px-2">
+                    <span className="truncate text-xs">{file.name}</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      className="absolute -right-2 -top-2 h-6 w-6 rounded-full p-0"
+                      aria-label={`Remove selected image ${index + 1}`}
+                      onClick={() => setSelectedImageFiles((current) => current.filter((_, fileIndex) => fileIndex !== index))}
+                    >
+                      ×
+                    </Button>
+                  </div>
+                ))}
               </div>
             </div>
             <div>
@@ -330,8 +427,8 @@ const AdminPromotions = () => {
                 <CardContent className="p-4">
                   <div className="flex gap-4">
                     {/* Image preview */}
-                    {p.image_url && (
-                      <img src={p.image_url} alt={p.title} className="w-20 h-20 rounded-lg object-cover border flex-shrink-0" />
+                    {(p.image_urls?.[0] || p.image_url) && (
+                      <img src={p.image_urls?.[0] || p.image_url || ''} alt={p.title} className="w-20 h-20 rounded-lg object-cover border flex-shrink-0" />
                     )}
 
                     <div className="flex-1 min-w-0">

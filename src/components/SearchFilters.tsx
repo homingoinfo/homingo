@@ -482,7 +482,7 @@ const SearchFilters = ({
     <div className="sticky top-14 sm:top-16 z-40 border-b border-border bg-background pt-0 pb-4">
       <div className="container mx-auto px-4 space-y-3">
         {/* Row 1: Search bar + Sort */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           <div className="relative flex-1">
             <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground z-10" />
             <Input
@@ -492,7 +492,7 @@ const SearchFilters = ({
               value={locationInput}
               onChange={(e) => handleLocationChange(e.target.value)}
               onFocus={handleInputFocus}
-              className="pl-10 pr-10 rounded-lg h-11 border border-border"
+              className="pl-9 pr-9 rounded-lg h-11 border border-border"
             />
             <button
               onClick={(e) => handleUseCurrentLocation(e)}
@@ -560,7 +560,7 @@ const SearchFilters = ({
           </div>
 
           {/* Sort By - desktop only */}
-          <div className="hidden lg:flex items-center gap-2 flex-shrink-0">
+          <div className="hidden lg:flex items-center gap-1.5 flex-shrink-0">
             <span className="text-sm text-muted-foreground whitespace-nowrap">Sort By:</span>
             <Select
               value={sortBy}
