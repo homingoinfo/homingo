@@ -35,6 +35,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Carousel, CarouselContent, CarouselItem, type CarouselApi } from '@/components/ui/carousel';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Dialog,
@@ -106,6 +107,7 @@ const PropertyDetails = () => {
   const { savedIds, pendingIds, isLoading: isLoadingSaved, storageMode, toggleSaved } = useSavedProperties();
   
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const [galleryApi, setGalleryApi] = useState<CarouselApi>();
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [isSendingVisitRequest, setIsSendingVisitRequest] = useState(false);
@@ -125,6 +127,20 @@ const PropertyDetails = () => {
   const [contactAccessBlocked, setContactAccessBlocked] = useState(false);
   const [freeLimitChecked, setFreeLimitChecked] = useState(false);
   const [userRole, setUserRole] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!galleryApi) return;
+
+    const updateCurrentImage = () => setCurrentImageIndex(galleryApi.selectedScrollSnap());
+    updateCurrentImage();
+    galleryApi.on('select', updateCurrentImage);
+    galleryApi.on('reInit', updateCurrentImage);
+
+    return () => {
+      galleryApi.off('select', updateCurrentImage);
+      galleryApi.off('reInit', updateCurrentImage);
+    };
+  }, [galleryApi]);
   
   const [scheduleData, setScheduleData] = useState({
     name: '',
@@ -463,11 +479,11 @@ const PropertyDetails = () => {
   };
 
   const handlePrevImage = () => {
-    setCurrentImageIndex((prev) => (prev === 0 ? images.length - 1 : prev - 1));
+    galleryApi?.scrollPrev();
   };
 
   const handleNextImage = () => {
-    setCurrentImageIndex((prev) => (prev === images.length - 1 ? 0 : prev + 1));
+    galleryApi?.scrollNext();
   };
 
   const requestPremiumContactAccess = async (actionLabel: 'contact' | 'message' | 'directions' = 'contact') => {
@@ -847,14 +863,23 @@ const PropertyDetails = () => {
             {/* Image Gallery */}
             <div className="relative rounded-xl overflow-hidden bg-muted aspect-[16/10]">
               {images.length > 0 ? (
-                <img
-                  src={images[currentImageIndex]}
-                  alt={property.title}
-                  loading="eager"
-                  fetchPriority="high"
-                  decoding="async"
-                  className={`h-full w-full object-contain transition-all ${isGated && currentImageIndex > 0 ? 'blur-lg' : ''}`}
-                />
+                <Carousel opts={{ loop: images.length > 1 }} setApi={setGalleryApi} className="h-full w-full">
+                  <CarouselContent className="ml-0 h-full">
+                    {images.map((image, index) => (
+                      <CarouselItem key={`${image}-${index}`} className="h-full pl-0">
+                        <img
+                          src={image}
+                          alt={property.title}
+                          loading={index === 0 ? 'eager' : 'lazy'}
+                          fetchPriority={index === 0 ? 'high' : 'auto'}
+                          decoding="async"
+                          draggable={false}
+                          className={`h-full w-full select-none object-contain ${isGated && index > 0 ? 'blur-lg' : ''}`}
+                        />
+                      </CarouselItem>
+                    ))}
+                  </CarouselContent>
+                </Carousel>
               ) : (
                 <div role="img" aria-label="No property photos have been added" className="flex h-full flex-col items-center justify-center gap-3 bg-secondary text-primary/55">
                   <Home className="h-10 w-10" aria-hidden="true" />
@@ -918,7 +943,7 @@ const PropertyDetails = () => {
                 {images.map((img, index) => (
                   <button
                     key={img + index}
-                    onClick={() => setCurrentImageIndex(index)}
+                    onClick={() => galleryApi?.scrollTo(index)}
                     aria-label={`View property photo ${index + 1}`}
                     aria-current={index === currentImageIndex}
                     className={`h-16 w-20 flex-shrink-0 overflow-hidden rounded-md border-2 bg-muted transition-colors ${
