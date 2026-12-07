@@ -67,6 +67,8 @@ type UserWithRole = UserProfile & {
   total_reports_received?: number;
 };
 
+type ListerUser = Pick<UserProfile, 'user_id' | 'name' | 'phone'>;
+
 type Property = {
   id: string;
   title: string;
@@ -165,6 +167,9 @@ const AdminDashboard = () => {
   const [propertiesLoading, setPropertiesLoading] = useState(false);
   const [propertyFilter, setPropertyFilter] = useState('all');
   const [propertySearch, setPropertySearch] = useState('');
+  const [listerUsers, setListerUsers] = useState<ListerUser[]>([]);
+  const [listerUsersLoading, setListerUsersLoading] = useState(false);
+  const [listerUsersError, setListerUsersError] = useState<string | null>(null);
 
   // Property edit/add modal
   const [editingProperty, setEditingProperty] = useState<Property | null>(null);
@@ -371,6 +376,26 @@ const AdminDashboard = () => {
       });
     } finally {
       setUsersLoading(false);
+    }
+  };
+
+  const fetchListerUsers = async () => {
+    setListerUsersLoading(true);
+    setListerUsersError(null);
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('user_id, name, phone')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      setListerUsers(data || []);
+    } catch (error) {
+      const message = getAdminErrorMessage(error);
+      console.error('Lister users error:', error);
+      setListerUsersError(message);
+      toast({ title: 'Could not load users', description: message, variant: 'destructive' });
+    } finally {
+      setListerUsersLoading(false);
     }
   };
 
@@ -745,6 +770,9 @@ const AdminDashboard = () => {
       owner_phone: '',
     });
     setPropertyImages([]);
+    if (listerUsers.length === 0 && !listerUsersLoading) {
+      void fetchListerUsers();
+    }
   };
 
   const handleSaveProperty = async () => {
@@ -2288,17 +2316,29 @@ const AdminDashboard = () => {
               <div>
                 <Label>Lister (User) *</Label>
                 <Select value={propertyForm.user_id} onValueChange={v => setPropertyForm(prev => ({ ...prev, user_id: v }))}>
-                  <SelectTrigger><SelectValue placeholder="Select user..." /></SelectTrigger>
+                  <SelectTrigger disabled={listerUsersLoading || listerUsers.length === 0}>
+                    <SelectValue placeholder={listerUsersLoading ? 'Loading users...' : 'Select user...'} />
+                  </SelectTrigger>
                   <SelectContent>
-                    {users.map(u => (
+                    {listerUsers.map(u => (
                       <SelectItem key={u.user_id} value={u.user_id}>
                         {u.name || 'Unknown'} {u.phone ? `(${u.phone})` : ''}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                {users.length === 0 && (
-                  <Button variant="link" size="sm" className="mt-1 p-0 h-auto" onClick={fetchUsers}>Load users list</Button>
+                {listerUsersError ? (
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <p className="text-sm text-destructive">{listerUsersError}</p>
+                    <Button variant="link" size="sm" className="p-0" onClick={() => void fetchListerUsers()}>
+                      Retry
+                    </Button>
+                  </div>
+                ) : !listerUsersLoading && listerUsers.length === 0 ? (
+                  <p className="mt-1 text-sm text-muted-foreground">No users found.</p>
+                ) : null}
+                {listerUsersLoading && (
+                  <p role="status" className="mt-1 text-sm text-muted-foreground">Loading users...</p>
                 )}
               </div>
             )}
