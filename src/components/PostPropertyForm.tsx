@@ -50,6 +50,7 @@ interface PostPropertyFormProps {
   isOpen: boolean;
   onClose: () => void;
   onPropertyAdded?: () => void;
+  onDraftSaved?: (draftId: string) => void;
   draftId?: string | null;
 }
 
@@ -332,7 +333,7 @@ const normalizeIndianMobileNumber = (value: string) => {
   return localDigits.replace(/^0+/, '').slice(0, 10);
 };
 
-const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: PostPropertyFormProps) => {
+const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, onDraftSaved, draftId = null }: PostPropertyFormProps) => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -701,6 +702,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
 
         if (result.error) throw result.error;
         draftIdRef.current = result.data.id;
+        if (!existingDraftId) onDraftSaved?.(result.data.id);
         persistedVideoPathsRef.current = videoPaths;
         setSavedVideoPaths((previous) =>
           previous.length === videoPaths.length &&
@@ -755,6 +757,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
     hasDraftContent,
     images,
     locationCoordinates,
+    onDraftSaved,
     savedVideoPaths,
     toast,
     user,
@@ -1247,6 +1250,31 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
       });
     }
     onClose();
+  };
+
+  const handleSaveDraft = async () => {
+    if (!hasDraftContent) return;
+    setDraftSaveErrorMessage(null);
+    setDraftSaveState('saving');
+    try {
+      const savedDraft = await saveDraftNow();
+      if (!savedDraft) throw new Error('Add listing details before saving this draft.');
+      toast({
+        title: 'Draft saved',
+        description: 'You can continue editing it from My Ads.',
+      });
+      onClose();
+    } catch (error) {
+      console.error('Could not save property draft:', error);
+      setDraftSaveState('error');
+      const message = getDraftErrorMessage(error);
+      setDraftSaveErrorMessage(message);
+      toast({
+        title: 'Draft could not be saved',
+        description: message,
+        variant: 'destructive',
+      });
+    }
   };
 
   // Show auth prompt if user is not logged in
@@ -2099,13 +2127,24 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
           </div>
 
           {/* Submit Button */}
-          <Button
-            type="submit"
-            className="w-full rounded-lg h-12 text-base font-semibold"
-            disabled={isSubmitting || isProcessingVideos || isRestoringDraft}
-          >
-            {isSubmitting ? 'Posting...' : isProcessingVideos ? 'Compressing video...' : 'Post Property'}
-          </Button>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full rounded-lg h-12 text-base font-semibold"
+              onClick={() => void handleSaveDraft()}
+              disabled={!hasDraftContent || isSubmitting || isProcessingVideos || isRestoringDraft}
+            >
+              {draftSaveState === 'saving' ? 'Saving draft...' : 'Save Draft'}
+            </Button>
+            <Button
+              type="submit"
+              className="w-full rounded-lg h-12 text-base font-semibold"
+              disabled={isSubmitting || isProcessingVideos || isRestoringDraft}
+            >
+              {isSubmitting ? 'Posting...' : isProcessingVideos ? 'Compressing video...' : 'Post Property'}
+            </Button>
+          </div>
           </fieldset>
         </form>
       </DialogContent>

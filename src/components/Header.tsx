@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Home, MessageSquare, Bell, Heart, Users, Plus, LogIn, Search, Info, CircleHelp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -26,6 +26,38 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [showPropertyAlerts, setShowPropertyAlerts] = useState(false);
 
+  const updatePostFormUrl = useCallback((draftId: string | null) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (draftId) {
+      nextParams.delete('postAd');
+      nextParams.set('draft', draftId);
+    } else {
+      nextParams.delete('draft');
+      nextParams.set('postAd', '1');
+    }
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  const closePostForm = useCallback(() => {
+    setIsPostFormOpen(false);
+    setPostFormDraftId(null);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('draft');
+    nextParams.delete('postAd');
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  const handleDraftSaved = useCallback((draftId: string) => {
+    setPostFormDraftId(draftId);
+    updatePostFormUrl(draftId);
+  }, [updatePostFormUrl]);
+
+  const handlePropertyAdded = useCallback(() => {
+    onPropertyAdded?.();
+    setPostFormDraftId(null);
+    updatePostFormUrl(null);
+  }, [onPropertyAdded, updatePostFormUrl]);
+
   useEffect(() => {
     const mediaQuery = window.matchMedia('(min-width: 768px)');
     const updateViewport = () => setShowPropertyAlerts(mediaQuery.matches);
@@ -36,13 +68,19 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
 
   useEffect(() => {
     const requestedDraftId = searchParams.get('draft');
-    if (!requestedDraftId) return;
-    setPostFormDraftId(requestedDraftId);
-    setIsPostFormOpen(true);
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.delete('draft');
-    setSearchParams(nextParams, { replace: true });
-  }, [searchParams, setSearchParams]);
+    if (requestedDraftId) {
+      setPostFormDraftId(requestedDraftId);
+      setIsPostFormOpen(true);
+      return;
+    }
+    if (searchParams.get('postAd') === '1') {
+      setPostFormDraftId(null);
+      setIsPostFormOpen(true);
+      return;
+    }
+    setIsPostFormOpen(false);
+    setPostFormDraftId(null);
+  }, [searchParams]);
 
   // Fetch unread notification count
   useEffect(() => {
@@ -188,7 +226,10 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
                 className="hidden md:flex gap-2 rounded-lg font-semibold"
                 onClick={() => {
                   setPostFormDraftId(null);
-                  setIsPostFormOpen(true);
+                  const nextParams = new URLSearchParams(searchParams);
+                  nextParams.delete('draft');
+                  nextParams.set('postAd', '1');
+                  setSearchParams(nextParams);
                 }}
               >
                 <Plus className="w-4 h-4" />
@@ -240,12 +281,10 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
         <Suspense fallback={<div role="status" className="fixed inset-x-0 bottom-20 z-[100] text-center text-sm text-muted-foreground">Loading property form...</div>}>
           <PostPropertyForm
             isOpen={isPostFormOpen}
-            onClose={() => {
-              setIsPostFormOpen(false);
-              setPostFormDraftId(null);
-            }}
+            onClose={closePostForm}
             draftId={postFormDraftId}
-            onPropertyAdded={onPropertyAdded}
+            onDraftSaved={handleDraftSaved}
+            onPropertyAdded={handlePropertyAdded}
           />
         </Suspense>
       )}

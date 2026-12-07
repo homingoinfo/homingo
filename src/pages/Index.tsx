@@ -338,7 +338,7 @@ const Index = () => {
       </main>
 
       <Footer />
-      <MobileNav activeTab={activeTab} onTabChange={handleTabChange} onPropertyAdded={refetch} />
+      <MobileNav activeTab={activeTab} onTabChange={handleTabChange} />
     </div>
   );
 };

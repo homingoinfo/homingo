@@ -1,22 +1,18 @@
 import { Home, MessageSquare, PlusCircle, Heart, Users } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import { lazy, Suspense, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
-
-const PostPropertyForm = lazy(() => import('./PostPropertyForm'));
 
 interface MobileNavProps {
   activeTab: string;
   onTabChange: (tab: string) => void;
-  onPropertyAdded?: () => void;
 }
 
-const MobileNav = ({ activeTab, onTabChange, onPropertyAdded }: MobileNavProps) => {
+const MobileNav = ({ activeTab, onTabChange }: MobileNavProps) => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const { toast } = useToast();
-  const [showPostForm, setShowPostForm] = useState(false);
   
   const navItems = [
     { id: 'home', label: 'Home', icon: Home, path: '/' },
@@ -37,7 +33,10 @@ const MobileNav = ({ activeTab, onTabChange, onPropertyAdded }: MobileNavProps) 
         navigate('/auth');
         return;
       }
-      setShowPostForm(true);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('draft');
+      nextParams.set('postAd', '1');
+      setSearchParams(nextParams);
       return;
     }
     onTabChange(item.id);
@@ -47,34 +46,22 @@ const MobileNav = ({ activeTab, onTabChange, onPropertyAdded }: MobileNavProps) 
   };
 
   return (
-    <>
-      <nav aria-label="Primary mobile navigation" className="fixed bottom-0 left-0 right-0 z-50 bg-card border-t border-border lg:hidden">
-        <div className="mx-auto flex max-w-lg items-center justify-around px-2 py-2">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => handleNavClick(item)}
-              className={`flex min-w-14 flex-col items-center gap-1 rounded-md px-2 py-1.5 ${
-                activeTab === item.id ? 'text-primary' : 'text-muted-foreground'
-              }`}
-            >
-              <item.icon className="w-5 h-5" />
-              <span className="text-[10px] font-medium">{item.label}</span>
-            </button>
-          ))}
-        </div>
-      </nav>
-      
-      {showPostForm && (
-        <Suspense fallback={<div role="status" className="fixed inset-x-0 bottom-20 z-[100] text-center text-sm text-muted-foreground">Loading property form...</div>}>
-          <PostPropertyForm
-            isOpen={showPostForm}
-            onClose={() => setShowPostForm(false)}
-            onPropertyAdded={onPropertyAdded}
-          />
-        </Suspense>
-      )}
-    </>
+    <nav aria-label="Primary mobile navigation" className="fixed bottom-0 left-0 right-0 z-50 bg-card border-t border-border lg:hidden">
+      <div className="mx-auto flex max-w-lg items-center justify-around px-2 py-2">
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            onClick={() => handleNavClick(item)}
+            className={`flex min-w-14 flex-col items-center gap-1 rounded-md px-2 py-1.5 ${
+              activeTab === item.id ? 'text-primary' : 'text-muted-foreground'
+            }`}
+          >
+            <item.icon className="w-5 h-5" />
+            <span className="text-[10px] font-medium">{item.label}</span>
+          </button>
+        ))}
+      </div>
+    </nav>
   );
 };
 
