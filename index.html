@@ -1,12 +1,29 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-42KTE0VT8"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
       gtag('config', 'G-42KTE0VT8', { send_page_view: false });
+
+      function loadAnalytics() {
+        if (window.analyticsScriptLoaded) return;
+        window.analyticsScriptLoaded = true;
+        var script = document.createElement('script');
+        script.async = true;
+        script.src = 'https://www.googletagmanager.com/gtag/js?id=G-42KTE0VT8';
+        document.head.appendChild(script);
+      }
+
+      function scheduleAnalytics() {
+        ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(function (eventName) {
+          window.addEventListener(eventName, loadAnalytics, { once: true, passive: true });
+        });
+        window.setTimeout(loadAnalytics, 30000);
+      }
+
+      window.addEventListener('load', scheduleAnalytics, { once: true });
     </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -18,13 +35,8 @@
       content="property, real estate, rent, PG, paying guest, commercial space, India, Bengaluru, Mumbai, Delhi, homes for rent"
     />
     <meta name="author" content="Homingo" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://nsgbmfgkxcwrdoipxuyr.supabase.co" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap"
-    />
+    <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="canonical" href="https://www.homingo.site" />
     <link rel="sitemap" type="application/xml" href="https://www.homingo.site/sitemap.xml" />
     <link rel="describedby" href="https://www.homingo.site/llms.txt" />

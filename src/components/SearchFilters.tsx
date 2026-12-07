@@ -96,19 +96,23 @@ const SearchFilters = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const suggestionsRef = useRef<HTMLDivElement>(null);
   const autocompleteServiceRef = useRef<any>(null);
+  const googlePlacesInitializationRef = useRef<Promise<void> | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>();
   const suggestionRequestRef = useRef(0);
   const suggestionSourceRef = useRef<'static' | 'photon' | 'google'>('static');
 
-  // Initialize Google Places Autocomplete Service (optional, used when available)
-  useEffect(() => {
-    const init = async () => {
-      const loaded = await loadGoogleMaps();
-      if (loaded && (window as any).google?.maps?.places) {
-        autocompleteServiceRef.current = new (window as any).google.maps.places.AutocompleteService();
-      }
-    };
-    init();
+  const initializeGooglePlaces = useCallback(() => {
+    if (autocompleteServiceRef.current) return Promise.resolve();
+    if (!googlePlacesInitializationRef.current) {
+      googlePlacesInitializationRef.current = loadGoogleMaps()
+        .then((loaded) => {
+          if (loaded && (window as any).google?.maps?.places) {
+            autocompleteServiceRef.current = new (window as any).google.maps.places.AutocompleteService();
+          }
+        })
+        .catch((error) => console.error('Google Places autocomplete failed to initialize:', error));
+    }
+    return googlePlacesInitializationRef.current;
   }, []);
 
   useEffect(() => {
@@ -277,7 +281,8 @@ const SearchFilters = ({
         setSuggestions(results);
       });
 
-      void fetchGooglePredictions(query)
+      void initializeGooglePlaces()
+        .then(() => fetchGooglePredictions(query))
         .then((results) => {
           if (requestId !== suggestionRequestRef.current || results.length === 0) return;
           suggestionSourceRef.current = 'google';
@@ -285,7 +290,7 @@ const SearchFilters = ({
         })
         .catch((error) => console.error('Google Places autocomplete failed:', error));
     }, 300);
-  }, [fetchGooglePredictions, fetchPhotonSuggestions, getStaticSuggestions]);
+  }, [fetchGooglePredictions, fetchPhotonSuggestions, getStaticSuggestions, initializeGooglePlaces]);
 
   const handleLocationChange = (value: string) => {
     setLocationInput(value);

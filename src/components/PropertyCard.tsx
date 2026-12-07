@@ -278,8 +278,8 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
               {ownerProfile?.name || 'Owner'}
             </span>
           </div>
-          <button type="button" onClick={handleClick} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            View details <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          <button type="button" onClick={handleClick} className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            View details <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       </div>

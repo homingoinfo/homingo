@@ -2,14 +2,14 @@ import { lazy, Suspense, useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Home, MessageSquare, Bell, Heart, Users, Plus, LogIn, Search, Info, CircleHelp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import ProfileDropdown from './ProfileDropdown';
 import HomingoPremiumButton from './HomingoPremiumButton';
-import PropertyAlerts from './PropertyAlerts';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import logo from '@/assets/logo.png';
 
 const PostPropertyForm = lazy(() => import('./PostPropertyForm'));
+const ProfileDropdown = lazy(() => import('./ProfileDropdown'));
+const PropertyAlerts = lazy(() => import('./PropertyAlerts'));
 
 interface HeaderProps {
   activeTab?: string;
@@ -25,6 +25,15 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
   const [isPostFormOpen, setIsPostFormOpen] = useState(false);
   const [postFormDraftId, setPostFormDraftId] = useState<string | null>(null);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [showPropertyAlerts, setShowPropertyAlerts] = useState(false);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(min-width: 768px)');
+    const updateViewport = () => setShowPropertyAlerts(mediaQuery.matches);
+    updateViewport();
+    mediaQuery.addEventListener('change', updateViewport);
+    return () => mediaQuery.removeEventListener('change', updateViewport);
+  }, []);
 
   useEffect(() => {
     const requestedDraftId = searchParams.get('draft');
@@ -147,7 +156,11 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
             {/* Actions */}
             <div className="flex items-center gap-1.5 sm:gap-3">
               {/* Property Alerts - desktop only */}
-              {!marketingNav && <div className="hidden md:block"><PropertyAlerts /></div>}
+              {!marketingNav && showPropertyAlerts && (
+                <div className="hidden md:block">
+                  <Suspense fallback={null}><PropertyAlerts /></Suspense>
+                </div>
+              )}
               
               {/* Notification bell - visible on mobile/tablet only */}
               {!marketingNav && (
@@ -187,7 +200,9 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
               
               {!loading && (
                 user ? (
-                  <ProfileDropdown />
+                  <Suspense fallback={<span className="h-9 w-9" aria-hidden="true" />}>
+                    <ProfileDropdown />
+                  </Suspense>
                 ) : (
                   <Button
                     variant="outline"
