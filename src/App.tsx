@@ -113,9 +113,9 @@ const PropertyRouteResume = () => {
       checkedResumeRouteRef.current = true;
       if (location.pathname === "/" && !location.search && !location.hash) {
         try {
-          const resumeRoute = window.sessionStorage.getItem(PROPERTY_RESUME_ROUTE_KEY);
+          const resumeRoute = window.localStorage.getItem(PROPERTY_RESUME_ROUTE_KEY);
           if (resumeRoute?.startsWith("/property/") && !resumeRoute.startsWith("//")) {
-            window.sessionStorage.removeItem(PROPERTY_RESUME_ROUTE_KEY);
+            window.localStorage.removeItem(PROPERTY_RESUME_ROUTE_KEY);
             navigate(resumeRoute, { replace: true });
             return;
           }
@@ -126,7 +126,7 @@ const PropertyRouteResume = () => {
     }
 
     try {
-      window.sessionStorage.removeItem(PROPERTY_RESUME_ROUTE_KEY);
+      window.localStorage.removeItem(PROPERTY_RESUME_ROUTE_KEY);
     } catch (error) {
       console.warn("Could not clear the saved property route:", error);
     }
@@ -139,7 +139,7 @@ const PropertyRouteResume = () => {
       if (!currentRoute.startsWith("/property/")) return;
 
       try {
-        window.sessionStorage.setItem(PROPERTY_RESUME_ROUTE_KEY, currentRoute);
+        window.localStorage.setItem(PROPERTY_RESUME_ROUTE_KEY, currentRoute);
       } catch (error) {
         console.warn("Could not save the current property route:", error);
       }
