@@ -22,7 +22,7 @@ const MobileViewTabs = ({ activeView, onViewChange, inline = false }: MobileView
           className={`${inline ? 'flex-none gap-0.5 px-1 text-[10px]' : 'flex-1 gap-1 px-1 text-xs'} flex items-center justify-center h-7 rounded-lg font-medium transition-all whitespace-nowrap ${
             activeView === tab.id
               ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-muted-foreground hover:text-foreground'
+              : 'text-foreground'
           }`}
         >
           <tab.icon className="w-3 h-3 flex-shrink-0" />

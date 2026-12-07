@@ -1,9 +1,10 @@
 import { Home, MessageSquare, PlusCircle, Heart, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useState } from 'react';
-import PostPropertyForm from './PostPropertyForm';
+import { lazy, Suspense, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
+
+const PostPropertyForm = lazy(() => import('./PostPropertyForm'));
 
 interface MobileNavProps {
   activeTab: string;
@@ -64,11 +65,15 @@ const MobileNav = ({ activeTab, onTabChange, onPropertyAdded }: MobileNavProps) 
         </div>
       </nav>
       
-      <PostPropertyForm 
-        isOpen={showPostForm} 
-        onClose={() => setShowPostForm(false)}
-        onPropertyAdded={onPropertyAdded}
-      />
+      {showPostForm && (
+        <Suspense fallback={<div role="status" className="fixed inset-x-0 bottom-20 z-[100] text-center text-sm text-muted-foreground">Loading property form...</div>}>
+          <PostPropertyForm
+            isOpen={showPostForm}
+            onClose={() => setShowPostForm(false)}
+            onPropertyAdded={onPropertyAdded}
+          />
+        </Suspense>
+      )}
     </>
   );
 };

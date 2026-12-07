@@ -1,14 +1,15 @@
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Home, MessageSquare, Bell, Heart, Users, Plus, LogIn, Search, Info, CircleHelp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import PostPropertyForm from './PostPropertyForm';
 import ProfileDropdown from './ProfileDropdown';
 import HomingoPremiumButton from './HomingoPremiumButton';
 import PropertyAlerts from './PropertyAlerts';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import logo from '@/assets/logo.png';
+
+const PostPropertyForm = lazy(() => import('./PostPropertyForm'));
 
 interface HeaderProps {
   activeTab?: string;
@@ -110,7 +111,7 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
               onClick={() => navigate('/')}
               aria-label="Homingo home"
             >
-              <img src={logo} alt="Homingo" className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover" />
+              <img src={logo} alt="" className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover" />
               <span className="text-base sm:text-xl font-bold text-foreground">Homingo</span>
             </button>
 
@@ -223,15 +224,19 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
         </div>
       </header>
 
-      <PostPropertyForm 
-        isOpen={isPostFormOpen} 
-        onClose={() => {
-          setIsPostFormOpen(false);
-          setPostFormDraftId(null);
-        }}
-        draftId={postFormDraftId}
-        onPropertyAdded={onPropertyAdded}
-      />
+      {isPostFormOpen && (
+        <Suspense fallback={<div role="status" className="fixed inset-x-0 bottom-20 z-[100] text-center text-sm text-muted-foreground">Loading property form...</div>}>
+          <PostPropertyForm
+            isOpen={isPostFormOpen}
+            onClose={() => {
+              setIsPostFormOpen(false);
+              setPostFormDraftId(null);
+            }}
+            draftId={postFormDraftId}
+            onPropertyAdded={onPropertyAdded}
+          />
+        </Suspense>
+      )}
     </>
   );
 };

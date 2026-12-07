@@ -1,7 +1,8 @@
 import { useNavigate } from 'react-router-dom';
 import { Heart, MapPin, Bed, Bath, Square, Star, Zap, Sparkles, User, Eye, ArrowRight, Home } from 'lucide-react';
 import { Property } from '@/types/property';
-import { lazy, Suspense, useState, useEffect } from 'react';
+import { lazy, Suspense, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSavedProperties } from '@/contexts/SavedPropertiesContext';
@@ -15,25 +16,39 @@ interface PropertyCardProps {
   onSave?: (id: string) => void;
   showFeaturedBadge?: boolean;
   isBoosted?: boolean;
+  prioritizeImage?: boolean;
 }
 
-const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted = false }: PropertyCardProps) => {
+const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted = false, prioritizeImage = false }: PropertyCardProps) => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();
   const { savedIds, pendingIds, isLoading: isLoadingSaved, storageMode, toggleSaved } = useSavedProperties();
   const [showAIViewer, setShowAIViewer] = useState(false);
-  const [ownerProfile, setOwnerProfile] = useState<{ name: string | null; avatar_url: string | null } | null>(null);
+  const ownerProfileQuery = useQuery({
+    queryKey: ['property-owner-profile', property.userId],
+    queryFn: async () => {
+      try {
+        if (!property.userId) throw new Error('Owner ID is required to fetch the property profile.');
 
-  useEffect(() => {
-    if (!property.userId) return;
-    supabase
-      .from('profiles')
-      .select('name, avatar_url')
-      .eq('user_id', property.userId)
-      .maybeSingle()
-      .then(({ data }) => { if (data) setOwnerProfile(data); });
-  }, [property.userId]);
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('name, avatar_url')
+          .eq('user_id', property.userId)
+          .maybeSingle();
+
+        if (error) throw error;
+        return data;
+      } catch (error) {
+        console.error(`Error fetching owner profile for property ${property.id}:`, error);
+        throw error;
+      }
+    },
+    enabled: Boolean(property.userId),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const ownerProfile = ownerProfileQuery.data;
 
   const formatPrice = (price: number) => {
     if (price >= 10000000) {
@@ -137,12 +152,17 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
           <img
             src={property.image}
             alt={property.title}
-            loading="lazy"
-            decoding="async"
+            loading={prioritizeImage ? 'eager' : 'lazy'}
+            fetchPriority={prioritizeImage ? 'high' : undefined}
+            decoding={prioritizeImage ? 'sync' : 'async'}
             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-secondary text-primary/55" aria-label="No property photo">
+          <div
+            role="img"
+            aria-label="No property photo"
+            className="flex h-full w-full items-center justify-center bg-secondary text-primary/55"
+          >
             <Home className="h-10 w-10" aria-hidden="true" />
           </div>
         )}

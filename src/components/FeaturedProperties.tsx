@@ -204,6 +204,7 @@ const FeaturedProperties = ({ properties, onFeaturedPropertyIdsChange }: Feature
                 property={item.data}
                 isBoosted={item.data.userId ? isUserBoosted(item.data.userId) : false}
                 showFeaturedBadge={featuredPropertyIds.has(item.data.id) || (item.data.userId ? premiumUserIds.has(item.data.userId) : false)}
+                prioritizeImage={item.index === 0}
               />
             </div>
           );

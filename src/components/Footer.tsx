@@ -158,7 +158,7 @@ const Footer = () => {
             </div>
 
             {/* Subscribe Section */}
-            <h4 className="font-semibold text-foreground mb-2">Join Our E-Mail List</h4>
+            <h3 className="font-semibold text-foreground mb-2">Join Our E-Mail List</h3>
             <p className="text-muted-foreground text-xs mb-3">
               Get posts and updates from Homingo delivered directly to your inbox.
             </p>

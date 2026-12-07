@@ -14,7 +14,7 @@
   ],
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/:path((?!sitemap\\.xml$).*)",
       "destination": "/index.html"
     }
   ],

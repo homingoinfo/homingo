@@ -15,15 +15,16 @@ export const addWatermark = (imageDataUrl: string): Promise<string> => {
         return;
       }
       
-      // Set canvas dimensions to match image
-      canvas.width = img.width;
-      canvas.height = img.height;
+      const maxDimension = 1600;
+      const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
       
       // Draw original image
-      ctx.drawImage(img, 0, 0);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       
       // Calculate watermark size based on image dimensions
-      const fontSize = Math.max(img.width * 0.08, 24); // 8% of width, min 24px
+      const fontSize = Math.max(canvas.width * 0.08, 24); // 8% of width, min 24px
       
       // Configure watermark text style
       ctx.font = `bold ${fontSize}px Arial, sans-serif`;
@@ -67,7 +68,7 @@ export const addWatermark = (imageDataUrl: string): Promise<string> => {
       ctx.shadowOffsetY = 0;
       
       // Convert canvas to data URL
-      const watermarkedImage = canvas.toDataURL('image/jpeg', 0.9);
+      const watermarkedImage = canvas.toDataURL('image/jpeg', 0.82);
       resolve(watermarkedImage);
     };
     

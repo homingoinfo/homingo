@@ -66,11 +66,12 @@ const PropertyGrid = ({
 
       {currentProperties.length > 0 ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 lg:gap-6">
-          {currentProperties.map((property) => (
+          {currentProperties.map((property, index) => (
             <div key={property.id}>
               <PropertyCard 
                 property={property} 
                 isBoosted={property.userId ? isUserBoosted(property.userId) : false}
+                prioritizeImage={currentPage === 1 && index === 0}
               />
             </div>
           ))}

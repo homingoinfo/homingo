@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 
 interface BoostedUser {
@@ -7,40 +8,31 @@ interface BoostedUser {
 }
 
 export const useBoostedUsers = () => {
-  const [boostedUserIds, setBoostedUserIds] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const fetchBoostedUsers = async () => {
+  const { data: boostedUserIds = new Set<string>(), isLoading: loading } = useQuery({
+    queryKey: ['boosted-users'],
+    queryFn: async () => {
       try {
-        const { data, error } = await supabase
+        const { data, error: fetchError } = await supabase
           .from('user_boosts')
           .select('user_id, expires_at')
           .eq('is_active', true)
           .gt('expires_at', new Date().toISOString());
 
-        if (error) {
-          console.error('Error fetching boosted users:', error);
-          return;
-        }
-
-        const userIds = new Set((data as BoostedUser[])?.map(b => b.user_id) || []);
-        setBoostedUserIds(userIds);
-      } catch (error) {
-        console.error('Error fetching boosted users:', error);
-      } finally {
-        setLoading(false);
+        if (fetchError) throw fetchError;
+        return new Set((data as BoostedUser[] | null)?.map((boost) => boost.user_id) ?? []);
+      } catch (fetchError) {
+        console.error('Error fetching boosted users:', fetchError);
+        throw fetchError;
       }
-    };
+    },
+    staleTime: 5 * 60 * 1000,
+    refetchInterval: 5 * 60 * 1000,
+    refetchOnMount: false,
+    retryOnMount: false,
+    retry: false,
+  });
 
-    fetchBoostedUsers();
-
-    // Refresh every 5 minutes
-    const interval = setInterval(fetchBoostedUsers, 5 * 60 * 1000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const isUserBoosted = (userId: string) => boostedUserIds.has(userId);
+  const isUserBoosted = useCallback((userId: string) => boostedUserIds.has(userId), [boostedUserIds]);
 
   return { boostedUserIds, isUserBoosted, loading };
 };
