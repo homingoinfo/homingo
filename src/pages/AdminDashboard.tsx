@@ -46,6 +46,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import Header from '@/components/Header';
 import { useToast } from '@/hooks/use-toast';
+import LocationAutocompleteInput from '@/components/LocationAutocompleteInput';
 
 // Types
 type UserProfile = {
@@ -126,6 +127,14 @@ const getAdminErrorMessage = (error: unknown) => {
   return 'An unexpected database error occurred.';
 };
 
+const normalizeIndianMobileDigits = (value: string) => {
+  let digits = value.replace(/\D/g, '');
+  if (digits.startsWith('91') && (digits.length > 10 || value.trim().startsWith('+'))) {
+    digits = digits.slice(2);
+  }
+  return digits.replace(/^0+/, '').slice(0, 10);
+};
+
 const AdminDashboard = () => {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
@@ -170,6 +179,7 @@ const AdminDashboard = () => {
   const [listerUsers, setListerUsers] = useState<ListerUser[]>([]);
   const [listerUsersLoading, setListerUsersLoading] = useState(false);
   const [listerUsersError, setListerUsersError] = useState<string | null>(null);
+  const [listerUserSearch, setListerUserSearch] = useState('');
 
   // Property edit/add modal
   const [editingProperty, setEditingProperty] = useState<Property | null>(null);
@@ -741,7 +751,7 @@ const AdminDashboard = () => {
     // Fetch owner phone from profiles
     let ownerPhone = '';
     const { data: profile } = await supabase.from('profiles').select('phone').eq('user_id', p.user_id).maybeSingle();
-    if (profile?.phone) ownerPhone = profile.phone;
+    if (profile?.phone) ownerPhone = normalizeIndianMobileDigits(profile.phone);
     setPropertyForm({
       title: p.title, city: p.city, area: p.area, rent: String(p.rent),
       property_type: p.property_type, description: p.description || '',
@@ -770,6 +780,7 @@ const AdminDashboard = () => {
       owner_phone: '',
     });
     setPropertyImages([]);
+    setListerUserSearch('');
     if (listerUsers.length === 0 && !listerUsersLoading) {
       void fetchListerUsers();
     }
@@ -778,6 +789,14 @@ const AdminDashboard = () => {
   const handleSaveProperty = async () => {
     if (!propertyForm.title || !propertyForm.city || !propertyForm.area || !propertyForm.rent) {
       toast({ title: 'Fill required fields', description: 'Title, city, area, and rent are required', variant: 'destructive' });
+      return;
+    }
+    if (propertyForm.owner_phone && !/^[6-9]\d{9}$/.test(propertyForm.owner_phone)) {
+      toast({
+        title: 'Invalid owner mobile number',
+        description: 'Enter a valid 10-digit Indian mobile number after +91.',
+        variant: 'destructive',
+      });
       return;
     }
 
@@ -811,7 +830,7 @@ const AdminDashboard = () => {
         if (error) throw error;
         // Update owner phone if changed
         if (propertyForm.owner_phone) {
-          await supabase.from('profiles').update({ phone: propertyForm.owner_phone }).eq('user_id', editingProperty.user_id);
+          await supabase.from('profiles').update({ phone: `+91${propertyForm.owner_phone}` }).eq('user_id', editingProperty.user_id);
         }
         toast({ title: 'Property updated' });
       } else {
@@ -823,7 +842,7 @@ const AdminDashboard = () => {
         if (error) throw error;
         // Update owner phone if provided
         if (propertyForm.owner_phone) {
-          await supabase.from('profiles').update({ phone: propertyForm.owner_phone }).eq('user_id', propertyForm.user_id);
+          await supabase.from('profiles').update({ phone: `+91${propertyForm.owner_phone}` }).eq('user_id', propertyForm.user_id);
         }
         toast({ title: 'Property added' });
       }
@@ -1325,6 +1344,15 @@ const AdminDashboard = () => {
         </div>
       </CardContent>
     </Card>
+  );
+
+  const listerSearch = listerUserSearch.trim().toLowerCase();
+  const listerPhoneSearch = normalizeIndianMobileDigits(listerUserSearch);
+  const filteredListerUsers = listerUsers.filter(candidate =>
+    !listerSearch ||
+    (candidate.name || '').toLowerCase().includes(listerSearch) ||
+    (candidate.phone || '').toLowerCase().includes(listerSearch) ||
+    (listerPhoneSearch.length > 0 && normalizeIndianMobileDigits(candidate.phone || '').includes(listerPhoneSearch))
   );
 
   return (
@@ -2315,16 +2343,37 @@ const AdminDashboard = () => {
             {!editingProperty && (
               <div>
                 <Label>Lister (User) *</Label>
-                <Select value={propertyForm.user_id} onValueChange={v => setPropertyForm(prev => ({ ...prev, user_id: v }))}>
+                <Input
+                  value={listerUserSearch}
+                  onChange={event => setListerUserSearch(event.target.value)}
+                  placeholder="Search by name or mobile number"
+                  aria-label="Search lister by name or mobile number"
+                  className="my-2"
+                />
+                <Select
+                  value={propertyForm.user_id}
+                  onValueChange={value => {
+                    const selectedLister = listerUsers.find(candidate => candidate.user_id === value);
+                    setPropertyForm(prev => ({
+                      ...prev,
+                      user_id: value,
+                      owner_phone: normalizeIndianMobileDigits(selectedLister?.phone || ''),
+                    }));
+                    setListerUserSearch('');
+                  }}
+                >
                   <SelectTrigger disabled={listerUsersLoading || listerUsers.length === 0}>
                     <SelectValue placeholder={listerUsersLoading ? 'Loading users...' : 'Select user...'} />
                   </SelectTrigger>
                   <SelectContent>
-                    {listerUsers.map(u => (
-                      <SelectItem key={u.user_id} value={u.user_id}>
-                        {u.name || 'Unknown'} {u.phone ? `(${u.phone})` : ''}
+                    {filteredListerUsers.map(candidate => (
+                      <SelectItem key={candidate.user_id} value={candidate.user_id}>
+                        {candidate.name || 'Unknown'} {candidate.phone ? `(${candidate.phone})` : ''}
                       </SelectItem>
                     ))}
+                    {listerUsers.length > 0 && filteredListerUsers.length === 0 && (
+                      <div className="px-2 py-1.5 text-sm text-muted-foreground">No matching users.</div>
+                    )}
                   </SelectContent>
                 </Select>
                 {listerUsersError ? (
@@ -2353,7 +2402,14 @@ const AdminDashboard = () => {
               </div>
               <div>
                 <Label>Area *</Label>
-                <Input value={propertyForm.area} onChange={e => setPropertyForm(prev => ({ ...prev, area: e.target.value }))} />
+                <LocationAutocompleteInput
+                  value={propertyForm.area}
+                  onChange={area => setPropertyForm(prev => ({ ...prev, area }))}
+                  onSelect={suggestion => setPropertyForm(prev => ({ ...prev, area: suggestion.main_text }))}
+                  city={propertyForm.city}
+                  country="in"
+                  placeholder="Search or type an area"
+                />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -2501,11 +2557,36 @@ const AdminDashboard = () => {
             </div>
             <div>
               <Label>Address</Label>
-              <Input value={propertyForm.address} onChange={e => setPropertyForm(prev => ({ ...prev, address: e.target.value }))} />
+              <LocationAutocompleteInput
+                value={propertyForm.address}
+                onChange={address => setPropertyForm(prev => ({ ...prev, address }))}
+                onSelect={suggestion => setPropertyForm(prev => ({ ...prev, address: suggestion.description }))}
+                city={propertyForm.city}
+                country="in"
+                placeholder="Search or type an address"
+              />
             </div>
             <div>
               <Label>Owner Mobile Number</Label>
-              <Input value={propertyForm.owner_phone} onChange={e => setPropertyForm(prev => ({ ...prev, owner_phone: e.target.value }))} placeholder="+91 9876543210" />
+              <div className="flex">
+                <span className="flex items-center rounded-l-lg border border-r-0 bg-muted px-3 text-sm text-muted-foreground">
+                  +91
+                </span>
+                <Input
+                  type="tel"
+                  inputMode="numeric"
+                  pattern="[6-9][0-9]{9}"
+                  autoComplete="tel-national"
+                  value={propertyForm.owner_phone}
+                  onChange={event => setPropertyForm(prev => ({
+                    ...prev,
+                    owner_phone: normalizeIndianMobileDigits(event.target.value),
+                  }))}
+                  placeholder="10-digit mobile number"
+                  className="rounded-l-none"
+                />
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">Enter 10 digits; +91 is added automatically.</p>
             </div>
             <div>
               <Label>Description</Label>
