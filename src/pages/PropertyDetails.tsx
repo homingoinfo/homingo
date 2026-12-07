@@ -237,7 +237,7 @@ const PropertyDetails = () => {
           image: data.images?.[0] || '',
           images: data.images || [],
           isFeatured: false,
-          tenantType: data.tenant_type as 'bachelors' | 'family' | 'anyone' | 'male' | 'female' | undefined,
+          tenantType: data.tenant_type as Property['tenantType'],
           propertyType: data.property_type,
           roommateLookingFor: data.sharing_type,
           userId: data.user_id,

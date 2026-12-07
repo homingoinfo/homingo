@@ -57,7 +57,7 @@ export const useProperties = () => {
           sqft: p.sqft || 0,
           image: p.images?.[0] || '',
           isFeatured: false,
-          tenantType: p.tenant_type as 'bachelors' | 'family' | 'anyone' | 'male' | 'female' | undefined,
+          tenantType: p.tenant_type as Property['tenantType'],
           userId: p.user_id,
           contactPhone: p.contact_phone || undefined,
           description: p.description,

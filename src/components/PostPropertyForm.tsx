@@ -42,7 +42,7 @@ import { Slider } from '@/components/ui/slider';
 import { usePremiumAccess } from '@/hooks/usePremiumAccess';
 import { usePremiumLimits } from '@/hooks/usePremiumLimits';
 import { PREMIUM_COMING_SOON } from '@/data/premiumPlans';
-import LocationAutocompleteInput from '@/components/LocationAutocompleteInput';
+import LocationAutocompleteInput, { type PlaceSuggestion } from '@/components/LocationAutocompleteInput';
 import { compressVideoFile } from '@/lib/videoCompression';
 
 
@@ -80,6 +80,12 @@ type PropertyFormData = {
   isFeatured: boolean;
 };
 type SavedDraft = { id: string; videoPaths: string[] };
+
+const PG_PROPERTY_TYPES = [
+  { value: 'pg_boys', label: 'Boys PG', tenantType: 'boys' },
+  { value: 'pg_girls', label: 'Girls PG', tenantType: 'girls' },
+  { value: 'pg_co_living', label: 'Co-living', tenantType: 'co_living' },
+];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -122,10 +128,14 @@ const restoreFormData = (value: unknown): PropertyFormData => {
   const saved = isRecord(value) ? value : {};
   const readString = (key: keyof PropertyFormData) =>
     typeof saved[key] === 'string' ? saved[key] : '';
+  const savedPropertyType = readString('propertyType');
+  const savedTenantType = readString('tenantType').toLowerCase();
+  const legacyPgTenantType = savedTenantType === 'male' ? 'boys' : savedTenantType === 'female' ? 'girls' : savedTenantType;
+  const restoredPgPropertyType = PG_PROPERTY_TYPES.find((type) => type.tenantType === legacyPgTenantType)?.value;
 
   return {
     title: readString('title'),
-    propertyType: readString('propertyType'),
+    propertyType: savedPropertyType === 'pg' ? restoredPgPropertyType || 'pg' : savedPropertyType,
     furnishing: readString('furnishing'),
     tenantType: readString('tenantType'),
     rent: readString('rent'),
@@ -338,6 +348,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [availableDate, setAvailableDate] = useState<Date>();
   const [locationCoordinates, setLocationCoordinates] = useState<{ lat: number; lng: number } | null>(null);
+  const [googleMapsLink, setGoogleMapsLink] = useState('');
   const [savedVideoPaths, setSavedVideoPaths] = useState<string[]>([]);
   const [isRestoringDraft, setIsRestoringDraft] = useState(false);
   const [draftSaveState, setDraftSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -357,7 +368,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
     { value: '1bhk', label: '1BHK' },
     { value: '2bhk', label: '2BHK' },
     { value: '3bhk', label: '3BHK' },
-    { value: 'pg', label: 'PG' },
+    ...PG_PROPERTY_TYPES.map(({ value, label }) => ({ value, label })),
     { value: 'hotel', label: 'Hotel' },
     { value: 'commercial', label: 'Commercial' },
     { value: 'plot', label: 'Plot' },
@@ -401,7 +412,8 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
     { value: 'anyone', label: 'Anyone' },
   ];
 
-  const isPG = formData.propertyType === 'pg';
+  const isPG = formData.propertyType === 'pg' || PG_PROPERTY_TYPES.some((type) => type.value === formData.propertyType);
+  const selectedPgType = PG_PROPERTY_TYPES.find((type) => type.value === formData.propertyType);
   const isHotel = formData.propertyType === 'hotel';
   const isPlot = formData.propertyType === 'plot';
   const isBHK = ['1bhk', '2bhk', '3bhk'].includes(formData.propertyType);
@@ -435,6 +447,17 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
       return;
     }
 
+    if (field === 'propertyType') {
+      setFormData((prev) => ({
+        ...prev,
+        propertyType: value,
+        tenantType: prev.propertyType === value ? prev.tenantType : '',
+      }));
+      clearFieldError('tenantType');
+      clearFieldError(field);
+      return;
+    }
+
     // Prevent negative values for numeric fields
     if (numericFields.includes(field)) {
       const numValue = parseFloat(value);
@@ -444,6 +467,36 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
     }
     setFormData((prev) => ({ ...prev, [field]: value }));
     clearFieldError(field);
+  };
+
+  const handleMapLinkResolved = (suggestion: PlaceSuggestion) => {
+    const locationText = [suggestion.city, suggestion.secondary_text, suggestion.description]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    const matchedCity = indianCities.find((city) => locationText.includes(city.toLowerCase()));
+    const city = matchedCity || (suggestion.city ? normalizeCity(suggestion.city) : '');
+    const area = suggestion.main_text.trim();
+    const areaIsCity = city && normalizeCity(area).toLowerCase() === normalizeCity(city).toLowerCase();
+
+    setFormData((previous) => ({
+      ...previous,
+      city: city || previous.city,
+      area: area && !areaIsCity ? area : previous.area,
+      address: suggestion.description || previous.address,
+    }));
+    if (suggestion.lat !== undefined && suggestion.lng !== undefined) {
+      setLocationCoordinates({ lat: suggestion.lat, lng: suggestion.lng });
+    }
+    if (city) clearFieldError('city');
+    if (area && !areaIsCity) clearFieldError('area');
+    if (suggestion.lat !== undefined && suggestion.lng !== undefined) {
+      toast({
+        title: 'Location filled from map',
+        description: [area, city].filter(Boolean).join(', '),
+        duration: 2500,
+      });
+    }
   };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -714,6 +767,7 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
     persistedVideoPathsRef.current = [];
     uploadedDraftVideoPathsRef.current.clear();
     setFormData({ ...INITIAL_FORM_DATA });
+    setGoogleMapsLink('');
     setImages([]);
     setVideos([]);
     setSavedVideoPaths([]);
@@ -976,7 +1030,11 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
     const errors: FieldErrors = {};
     if (!formData.title.trim()) errors.title = 'Enter a property title.';
     if (!formData.propertyType) errors.propertyType = 'Select a property type.';
-    if ((isBHK || isPG) && !formData.tenantType) errors.tenantType = 'Select who can rent this property.';
+    if (isPG && !selectedPgType) {
+      errors.propertyType = 'Select a PG type.';
+    } else if (isBHK && !formData.tenantType) {
+      errors.tenantType = 'Select who can rent this property.';
+    }
     if (isRoommate && !formData.tenantType) errors.tenantType = 'Select your gender.';
     if (isRoommate && !formData.sharingType) errors.roommateLookingFor = 'Choose who you are looking for.';
     if (!formData.rent) errors.rent = 'Enter the rent amount.';
@@ -1044,9 +1102,9 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
       const propertyPayload = {
         user_id: user.id,
         title: formData.title,
-        property_type: formData.propertyType,
+        property_type: isPG ? 'pg' : formData.propertyType,
         furnishing: formData.furnishing || null,
-        tenant_type: formData.tenantType || 'anyone',
+        tenant_type: selectedPgType?.tenantType || formData.tenantType || 'anyone',
         contact_phone: `+91${formData.contactNumber}`,
         rent: parseFloat(formData.rent),
         security_deposit: formData.securityDeposit ? parseFloat(formData.securityDeposit) : null,
@@ -1123,10 +1181,10 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
           description: draftDeleteError.message,
           variant: 'destructive',
         });
-      } else {
-        draftIdRef.current = null;
-        persistedVideoPathsRef.current = [];
       }
+      draftIdRef.current = null;
+      persistedVideoPathsRef.current = [];
+      uploadedDraftVideoPathsRef.current.clear();
 
       const isRoommatePost = formData.propertyType === 'roommate';
       toast({
@@ -1142,16 +1200,17 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
 
       // Notify parent to refetch properties
       onPropertyAdded?.();
-      onClose();
-      if (isRoommatePost) navigate('/need-roommate');
 
       // Reset form
       setFormData({ ...INITIAL_FORM_DATA });
+      setGoogleMapsLink('');
       setImages([]);
       setVideos([]);
       setSavedVideoPaths([]);
       setAvailableDate(undefined);
       setLocationCoordinates(null);
+      setFieldErrors({});
+      setDraftSaveErrorMessage(null);
       setDraftSaveState('idle');
     } catch (err) {
       console.error('Error posting property:', err);
@@ -1304,8 +1363,8 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
           </div>
 
 
-          {/* Tenant Type - Show for BHK and PG */}
-          {(isBHK || isPG) && (
+          {/* Tenant Type - Show for BHK */}
+          {isBHK && (
             <div className="space-y-2">
               <Label htmlFor="tenantType" className="text-sm font-medium">
                 Tenants Allowed <span className="text-destructive">*</span>
@@ -1762,6 +1821,10 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
                     handleInputChange('area', v);
                   }}
                   onSelect={(s) => {
+                    if (s.mapLink) {
+                      handleMapLinkResolved(s);
+                      return;
+                    }
                     handleInputChange('area', s.main_text);
                     if (s.lat !== undefined && s.lng !== undefined) {
                       setLocationCoordinates({ lat: s.lat, lng: s.lng });
@@ -1782,6 +1845,27 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
             </div>
 
             <div className="space-y-2">
+              <Label htmlFor="googleMapsLink" className="text-sm font-medium">
+                Google Maps Link
+              </Label>
+              <LocationAutocompleteInput
+                id="googleMapsLink"
+                placeholder="Paste or type a Google Maps link"
+                value={googleMapsLink}
+                onChange={(value) => {
+                  setGoogleMapsLink(value);
+                  setLocationCoordinates(null);
+                }}
+                onSelect={handleMapLinkResolved}
+                mapLinkOnly
+                locationBias={locationCoordinates}
+              />
+              <p className="text-xs text-muted-foreground">
+                Enter or paste a map link to fill the city, area, address, and map pin.
+              </p>
+            </div>
+
+            <div className="space-y-2">
               <Label htmlFor="address" className="text-sm font-medium">
                 Full Address
               </Label>
@@ -1792,7 +1876,10 @@ const PostPropertyForm = ({ isOpen, onClose, onPropertyAdded, draftId = null }: 
                 city={formData.city}
                 locationBias={locationCoordinates}
                 onChange={(v) => handleInputChange('address', v)}
-                onSelect={(s) => handleInputChange('address', s.description)}
+                onSelect={(s) => {
+                  if (s.mapLink) handleMapLinkResolved(s);
+                  else handleInputChange('address', s.description);
+                }}
               />
             </div>
           </div>

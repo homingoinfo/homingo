@@ -70,6 +70,28 @@ type UserWithRole = UserProfile & {
 
 type ListerUser = Pick<UserProfile, 'user_id' | 'name' | 'phone'>;
 const PHONE_ONLY_LISTER = 'new-phone-only';
+const PG_PROPERTY_TYPE_OPTIONS = [
+  { value: 'pg_boys', label: 'Boys PG', tenantType: 'boys' },
+  { value: 'pg_girls', label: 'Girls PG', tenantType: 'girls' },
+  { value: 'pg_co_living', label: 'Co-living', tenantType: 'co_living' },
+];
+
+const normalizePgTenantType = (tenantType: string | null) => {
+  const normalized = tenantType?.toLowerCase();
+  if (normalized === 'male') return 'boys';
+  if (normalized === 'female') return 'girls';
+  if (normalized === 'co-living' || normalized === 'coliving') return 'co_living';
+  return PG_PROPERTY_TYPE_OPTIONS.find((option) => option.tenantType === normalized)?.tenantType || '';
+};
+
+const isPgPropertyType = (propertyType: string) =>
+  propertyType.toLowerCase() === 'pg' ||
+  PG_PROPERTY_TYPE_OPTIONS.some((option) => option.value === propertyType.toLowerCase());
+
+const getPgPropertyType = (tenantType: string | null) => {
+  const normalizedTenantType = normalizePgTenantType(tenantType);
+  return PG_PROPERTY_TYPE_OPTIONS.find((option) => option.tenantType === normalizedTenantType)?.value || '';
+};
 
 type Property = {
   id: string;
@@ -794,15 +816,20 @@ const AdminDashboard = () => {
     let ownerPhone = '';
     const { data: profile } = await supabase.from('profiles').select('phone').eq('user_id', p.user_id).maybeSingle();
     if (profile?.phone) ownerPhone = normalizeIndianMobileDigits(profile.phone);
+    const isLegacyPg = p.property_type.toLowerCase() === 'pg';
+    const normalizedPgTenantType = normalizePgTenantType(p.tenant_type);
     setPropertyForm({
       title: p.title, city: p.city, area: p.area, rent: String(p.rent),
-      property_type: p.property_type, description: p.description || '',
+      property_type: isLegacyPg ? getPgPropertyType(p.tenant_type) : p.property_type, description: p.description || '',
       bedrooms: String(p.bedrooms || 0), bathrooms: String(p.bathrooms || 0),
       sqft: String(p.sqft || ''), furnishing: p.furnishing || '',
       address: p.address || '', user_id: p.user_id,
       security_deposit: String(p.security_deposit || ''),
       sharing_type: p.sharing_type || '', meal_included: p.meal_included || '',
-      room_type: p.room_type || '', tenant_type: p.tenant_type || 'anyone',
+      room_type: p.room_type || '',
+      tenant_type: isLegacyPg
+        ? normalizedPgTenantType
+        : p.tenant_type || 'anyone',
       available_date: p.available_date || '', facing: p.facing || '',
       plot_area: p.plot_area || '', star_rating: p.star_rating || '',
       owner_phone: ownerPhone,
@@ -839,6 +866,10 @@ const AdminDashboard = () => {
       toast({ title: 'Fill required fields', description: 'Title, city, area, and rent are required', variant: 'destructive' });
       return;
     }
+    if (!propertyForm.property_type || propertyForm.property_type.toLowerCase() === 'pg') {
+      toast({ title: 'Select property type', description: 'Choose a property type before saving.', variant: 'destructive' });
+      return;
+    }
     if (isPhoneOnlyLister && !propertyForm.owner_phone) {
       toast({
         title: 'Mobile number required',
@@ -856,12 +887,13 @@ const AdminDashboard = () => {
       return;
     }
 
+    const selectedPgType = PG_PROPERTY_TYPE_OPTIONS.find((option) => option.value === propertyForm.property_type.toLowerCase());
     const payload: any = {
       title: propertyForm.title,
       city: propertyForm.city,
       area: propertyForm.area,
       rent: parseInt(propertyForm.rent),
-      property_type: propertyForm.property_type,
+      property_type: selectedPgType ? 'PG' : propertyForm.property_type,
       description: propertyForm.description || null,
       bedrooms: parseInt(propertyForm.bedrooms) || 0,
       bathrooms: parseInt(propertyForm.bathrooms) || 0,
@@ -873,7 +905,7 @@ const AdminDashboard = () => {
       sharing_type: propertyForm.sharing_type || null,
       meal_included: propertyForm.meal_included || null,
       room_type: propertyForm.room_type || null,
-      tenant_type: propertyForm.tenant_type || 'anyone',
+      tenant_type: selectedPgType?.tenantType || propertyForm.tenant_type || 'anyone',
       available_date: propertyForm.available_date || null,
       facing: propertyForm.facing || null,
       plot_area: propertyForm.plot_area || null,
@@ -2520,13 +2552,22 @@ const AdminDashboard = () => {
               </div>
               <div>
                 <Label>Type</Label>
-                <Select value={propertyForm.property_type} onValueChange={v => setPropertyForm(prev => ({ ...prev, property_type: v }))}>
+                <Select value={propertyForm.property_type} onValueChange={v => setPropertyForm(prev => {
+                  const selectedPgType = PG_PROPERTY_TYPE_OPTIONS.find(option => option.value === v.toLowerCase());
+                  return {
+                    ...prev,
+                    property_type: v,
+                    tenant_type: selectedPgType?.tenantType || (isPgPropertyType(prev.property_type) ? 'anyone' : prev.tenant_type),
+                  };
+                })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="1BHK">1BHK</SelectItem>
                     <SelectItem value="2BHK">2BHK</SelectItem>
                     <SelectItem value="3BHK">3BHK</SelectItem>
-                    <SelectItem value="PG">PG</SelectItem>
+                    {PG_PROPERTY_TYPE_OPTIONS.map(option => (
+                      <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                    ))}
                     <SelectItem value="Hotel">Hotel</SelectItem>
                     <SelectItem value="Commercial">Commercial</SelectItem>
                     <SelectItem value="Plot">Plot</SelectItem>
@@ -2566,20 +2607,22 @@ const AdminDashboard = () => {
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label>Tenant Type</Label>
-                <Select value={propertyForm.tenant_type} onValueChange={v => setPropertyForm(prev => ({ ...prev, tenant_type: v }))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="anyone">Anyone</SelectItem>
-                    <SelectItem value="family">Family</SelectItem>
-                    <SelectItem value="bachelor">Bachelor</SelectItem>
-                    <SelectItem value="student">Student</SelectItem>
-                    <SelectItem value="working_professional">Working Professional</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
+              {!isPgPropertyType(propertyForm.property_type) && (
+                <div>
+                  <Label>Tenant Type</Label>
+                  <Select value={propertyForm.tenant_type} onValueChange={v => setPropertyForm(prev => ({ ...prev, tenant_type: v }))}>
+                    <SelectTrigger><SelectValue placeholder="Select tenant type" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="anyone">Anyone</SelectItem>
+                      <SelectItem value="family">Family</SelectItem>
+                      <SelectItem value="bachelor">Bachelor</SelectItem>
+                      <SelectItem value="student">Student</SelectItem>
+                      <SelectItem value="working_professional">Working Professional</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              <div className={isPgPropertyType(propertyForm.property_type) ? 'col-span-2' : ''}>
                 <Label>Available From</Label>
                 <Input type="date" value={propertyForm.available_date} onChange={e => setPropertyForm(prev => ({ ...prev, available_date: e.target.value }))} />
               </div>

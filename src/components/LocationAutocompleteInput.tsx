@@ -23,7 +23,8 @@ type ParsedGoogleMapsLink =
 const parseGoogleMapsLink = (value: string): ParsedGoogleMapsLink | null => {
   let url: URL;
   try {
-    url = new URL(value);
+    const normalizedValue = /^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `https://${value}`;
+    url = new URL(normalizedValue);
   } catch {
     return null;
   }
@@ -111,6 +112,7 @@ interface LocationAutocompleteInputProps {
   country?: string;
   city?: string;
   locationBias?: { lat: number; lng: number } | null;
+  mapLinkOnly?: boolean;
 }
 
 const LocationAutocompleteInput = ({
@@ -126,6 +128,7 @@ const LocationAutocompleteInput = ({
   country = 'in',
   city,
   locationBias,
+  mapLinkOnly = false,
 }: LocationAutocompleteInputProps) => {
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
   const [open, setOpen] = useState(false);
@@ -136,6 +139,7 @@ const LocationAutocompleteInput = ({
   const sessionTokenRef = useRef<google.maps.places.AutocompleteSessionToken | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pasteRequestRef = useRef(0);
+  const lastResolvedMapLinkRef = useRef<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -270,15 +274,8 @@ const LocationAutocompleteInput = ({
     }, 300);
   }, [fetchGoogle, fetchPhoton]);
 
-  const handleChange = (v: string) => {
-    pasteRequestRef.current += 1;
-    setPasteError(null);
-    onChange(v);
-    fetchSuggestions(v);
-  };
-
-  const handleSelect = (s: PlaceSuggestion) => {
-    onChange(s.main_text);
+  const handleSelect = (s: PlaceSuggestion, fromMapLink = false) => {
+    if (!(mapLinkOnly && fromMapLink)) onChange(s.main_text);
     onSelect?.(s);
     setOpen(false);
     setSuggestions([]);
@@ -319,12 +316,10 @@ const LocationAutocompleteInput = ({
     });
   };
 
-  const handlePaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
-    const pastedText = event.clipboardData.getData('text').trim();
-    const parsedLink = parseGoogleMapsLink(pastedText);
-    if (!parsedLink) return;
-
-    event.preventDefault();
+  const resolveMapLink = (parsedLink: ParsedGoogleMapsLink, sourceValue: string) => {
+    if (sourceValue && lastResolvedMapLinkRef.current === sourceValue) return;
+    lastResolvedMapLinkRef.current = sourceValue || null;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
     setPasteError(null);
     setOpen(false);
     setSuggestions([]);
@@ -372,7 +367,7 @@ const LocationAutocompleteInput = ({
             city: city || undefined,
             mapLink: true,
           };
-          onChange(suggestion.main_text);
+          if (!mapLinkOnly) onChange(suggestion.main_text);
           onSelect?.(suggestion);
           return;
         }
@@ -385,13 +380,14 @@ const LocationAutocompleteInput = ({
           if (requestId !== pasteRequestRef.current) return;
           const suggestion = googleResults[0] || photonResults[0];
           if (!suggestion) throw new Error('No location suggestion was found for this map link.');
-          handleSelect({ ...suggestion, mapLink: true });
+          handleSelect({ ...suggestion, mapLink: true }, true);
           return;
         }
 
         throw new Error('This short Google Maps link does not include readable location details.');
       } catch (error) {
         if (requestId !== pasteRequestRef.current) return;
+        lastResolvedMapLinkRef.current = null;
         console.error('Could not resolve pasted Google Maps link:', error);
         setPasteError(
           'Could not read this map link. Paste a full Google Maps link or type the location.',
@@ -404,6 +400,35 @@ const LocationAutocompleteInput = ({
     void resolveLink();
   };
 
+  const handleChange = (v: string) => {
+    pasteRequestRef.current += 1;
+    lastResolvedMapLinkRef.current = null;
+    setPasteError(null);
+    onChange(v);
+
+    if (mapLinkOnly || parseGoogleMapsLink(v.trim())) {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      setOpen(false);
+      setSuggestions([]);
+      return;
+    }
+
+    fetchSuggestions(v);
+  };
+
+  const handlePaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
+    const pastedText = event.clipboardData.getData('text').trim();
+    const parsedLink = parseGoogleMapsLink(pastedText);
+    if (!parsedLink) return;
+
+    event.preventDefault();
+    lastResolvedMapLinkRef.current = null;
+    if (mapLinkOnly) {
+      onChange(pastedText);
+    }
+    resolveMapLink(parsedLink, pastedText);
+  };
+
   return (
     <div ref={containerRef} className="relative">
       <Input
@@ -411,9 +436,20 @@ const LocationAutocompleteInput = ({
         value={value}
         onChange={(e) => handleChange(e.target.value)}
         onPaste={handlePaste}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          const parsedLink = parseGoogleMapsLink(value.trim());
+          if (!parsedLink) return;
+          event.preventDefault();
+          resolveMapLink(parsedLink, value.trim());
+        }}
+        onBlur={() => {
+          const parsedLink = parseGoogleMapsLink(value.trim());
+          if (parsedLink) resolveMapLink(parsedLink, value.trim());
+        }}
         onFocus={() => {
           if (suggestions.length > 0) setOpen(true);
-          else if (value.length >= 2) fetchSuggestions(value);
+          else if (!mapLinkOnly && value.length >= 2 && !parseGoogleMapsLink(value.trim())) fetchSuggestions(value);
         }}
         placeholder={placeholder}
         className={cn('rounded-lg', className)}

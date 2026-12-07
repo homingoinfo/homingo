@@ -15,7 +15,7 @@ export interface Property {
   isNew?: boolean;
   propertyType?: string;
   roommateLookingFor?: string | null;
-  tenantType?: 'bachelors' | 'family' | 'anyone' | 'male' | 'female';
+  tenantType?: 'bachelors' | 'family' | 'anyone' | 'male' | 'female' | 'boys' | 'girls' | 'co_living';
   userId?: string;
   contactPhone?: string;
   description?: string | null;
@@ -36,7 +36,7 @@ export interface Property {
 export type PropertySortOption = 'relevance' | 'newest' | 'price-low' | 'price-high' | 'available';
 
 export type PropertyType = 'All' | 'BHK' | 'PG' | 'Hotel' | 'Commercial' | 'Plot';
-export type TenantType = 'All' | 'bachelors' | 'family' | 'anyone' | 'male' | 'female';
+export type TenantType = 'All' | 'bachelors' | 'family' | 'anyone' | 'male' | 'female' | 'boys' | 'girls' | 'co_living';
 
 export interface SearchFilters {
   location: string;

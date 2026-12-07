@@ -2,7 +2,6 @@ import { lazy, Suspense, useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Home, MessageSquare, Bell, Heart, Users, Plus, LogIn, Search, Info, CircleHelp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import HomingoPremiumButton from './HomingoPremiumButton';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import logo from '@/assets/logo.png';
@@ -183,8 +182,6 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
                   </span>
                 </Button>
               )}
-              
-              {!marketingNav && <HomingoPremiumButton />}
               
               {/* Post Ad - hidden on mobile/tablet, shown on desktop */}
               {!marketingNav && <Button 
