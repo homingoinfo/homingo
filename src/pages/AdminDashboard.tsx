@@ -69,6 +69,7 @@ type UserWithRole = UserProfile & {
 };
 
 type ListerUser = Pick<UserProfile, 'user_id' | 'name' | 'phone'>;
+const PHONE_ONLY_LISTER = 'new-phone-only';
 
 type Property = {
   id: string;
@@ -134,6 +135,44 @@ const normalizeIndianMobileDigits = (value: string) => {
   }
   return digits.replace(/^0+/, '').slice(0, 10);
 };
+
+const IndianMobileField = ({
+  id,
+  label,
+  value,
+  onChange,
+  required = false,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  required?: boolean;
+}) => (
+  <div>
+    <Label htmlFor={id}>
+      {label}{required && <span className="text-destructive"> *</span>}
+    </Label>
+    <div className="flex">
+      <span className="flex items-center rounded-l-lg border border-r-0 bg-muted px-3 text-sm text-muted-foreground">
+        +91
+      </span>
+      <Input
+        id={id}
+        type="tel"
+        inputMode="numeric"
+        pattern="[6-9][0-9]{9}"
+        autoComplete="tel-national"
+        required={required}
+        value={value}
+        onChange={event => onChange(normalizeIndianMobileDigits(event.target.value))}
+        placeholder="10-digit mobile number"
+        className="rounded-l-none"
+      />
+    </div>
+    <p className="mt-1 text-xs text-muted-foreground">Enter 10 digits; +91 is added automatically.</p>
+  </div>
+);
 
 const AdminDashboard = () => {
   const navigate = useNavigate();
@@ -791,6 +830,14 @@ const AdminDashboard = () => {
       toast({ title: 'Fill required fields', description: 'Title, city, area, and rent are required', variant: 'destructive' });
       return;
     }
+    if (isPhoneOnlyLister && !propertyForm.owner_phone) {
+      toast({
+        title: 'Mobile number required',
+        description: 'Enter the new member’s 10-digit mobile number.',
+        variant: 'destructive',
+      });
+      return;
+    }
     if (propertyForm.owner_phone && !/^[6-9]\d{9}$/.test(propertyForm.owner_phone)) {
       toast({
         title: 'Invalid owner mobile number',
@@ -823,6 +870,9 @@ const AdminDashboard = () => {
       plot_area: propertyForm.plot_area || null,
       star_rating: propertyForm.star_rating || null,
     };
+    if (propertyForm.owner_phone) {
+      payload.contact_phone = `+91${propertyForm.owner_phone}`;
+    }
 
     try {
       if (editingProperty) {
@@ -834,14 +884,15 @@ const AdminDashboard = () => {
         }
         toast({ title: 'Property updated' });
       } else {
-        if (!propertyForm.user_id) {
+        const propertyUserId = isPhoneOnlyLister ? user?.id : propertyForm.user_id;
+        if (!propertyUserId) {
           toast({ title: 'Select a user', description: 'Choose the lister (user) for this property', variant: 'destructive' });
           return;
         }
-        const { error } = await supabase.from('properties').insert({ ...payload, user_id: propertyForm.user_id });
+        const { error } = await supabase.from('properties').insert({ ...payload, user_id: propertyUserId });
         if (error) throw error;
         // Update owner phone if provided
-        if (propertyForm.owner_phone) {
+        if (propertyForm.owner_phone && !isPhoneOnlyLister) {
           await supabase.from('profiles').update({ phone: `+91${propertyForm.owner_phone}` }).eq('user_id', propertyForm.user_id);
         }
         toast({ title: 'Property added' });
@@ -1348,6 +1399,7 @@ const AdminDashboard = () => {
 
   const listerSearch = listerUserSearch.trim().toLowerCase();
   const listerPhoneSearch = normalizeIndianMobileDigits(listerUserSearch);
+  const isPhoneOnlyLister = !editingProperty && propertyForm.user_id === PHONE_ONLY_LISTER;
   const filteredListerUsers = listerUsers.filter(candidate =>
     !listerSearch ||
     (candidate.name || '').toLowerCase().includes(listerSearch) ||
@@ -2357,15 +2409,18 @@ const AdminDashboard = () => {
                     setPropertyForm(prev => ({
                       ...prev,
                       user_id: value,
-                      owner_phone: normalizeIndianMobileDigits(selectedLister?.phone || ''),
+                      owner_phone: value === PHONE_ONLY_LISTER
+                        ? ''
+                        : normalizeIndianMobileDigits(selectedLister?.phone || ''),
                     }));
                     setListerUserSearch('');
                   }}
                 >
-                  <SelectTrigger disabled={listerUsersLoading || listerUsers.length === 0}>
+                  <SelectTrigger disabled={listerUsersLoading}>
                     <SelectValue placeholder={listerUsersLoading ? 'Loading users...' : 'Select user...'} />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value={PHONE_ONLY_LISTER}>New member (phone only)</SelectItem>
                     {filteredListerUsers.map(candidate => (
                       <SelectItem key={candidate.user_id} value={candidate.user_id}>
                         {candidate.name || 'Unknown'} {candidate.phone ? `(${candidate.phone})` : ''}
@@ -2386,6 +2441,20 @@ const AdminDashboard = () => {
                 ) : !listerUsersLoading && listerUsers.length === 0 ? (
                   <p className="mt-1 text-sm text-muted-foreground">No users found.</p>
                 ) : null}
+                {isPhoneOnlyLister && (
+                  <div className="mt-3 rounded-lg border border-border p-3">
+                    <p className="mb-3 text-sm text-muted-foreground">
+                      This contact will not have a login. The property will be managed from the admin account.
+                    </p>
+                    <IndianMobileField
+                      id="new-member-phone"
+                      label="New member mobile number"
+                      value={propertyForm.owner_phone}
+                      required
+                      onChange={owner_phone => setPropertyForm(prev => ({ ...prev, owner_phone }))}
+                    />
+                  </div>
+                )}
                 {listerUsersLoading && (
                   <p role="status" className="mt-1 text-sm text-muted-foreground">Loading users...</p>
                 )}
@@ -2566,28 +2635,14 @@ const AdminDashboard = () => {
                 placeholder="Search or type an address"
               />
             </div>
-            <div>
-              <Label>Owner Mobile Number</Label>
-              <div className="flex">
-                <span className="flex items-center rounded-l-lg border border-r-0 bg-muted px-3 text-sm text-muted-foreground">
-                  +91
-                </span>
-                <Input
-                  type="tel"
-                  inputMode="numeric"
-                  pattern="[6-9][0-9]{9}"
-                  autoComplete="tel-national"
-                  value={propertyForm.owner_phone}
-                  onChange={event => setPropertyForm(prev => ({
-                    ...prev,
-                    owner_phone: normalizeIndianMobileDigits(event.target.value),
-                  }))}
-                  placeholder="10-digit mobile number"
-                  className="rounded-l-none"
-                />
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">Enter 10 digits; +91 is added automatically.</p>
-            </div>
+            {!isPhoneOnlyLister && (
+              <IndianMobileField
+                id="owner-phone"
+                label="Owner Mobile Number"
+                value={propertyForm.owner_phone}
+                onChange={owner_phone => setPropertyForm(prev => ({ ...prev, owner_phone }))}
+              />
+            )}
             <div>
               <Label>Description</Label>
               <Textarea value={propertyForm.description} onChange={e => setPropertyForm(prev => ({ ...prev, description: e.target.value }))} rows={3} />
