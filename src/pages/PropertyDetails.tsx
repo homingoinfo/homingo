@@ -25,10 +25,12 @@ import {
   Crown,
   Lock,
   Users,
+  ArrowLeft,
 } from 'lucide-react';
 import PropertyOwnerActions from '@/components/PropertyOwnerActions';
 import PropertyReviewSection from '@/components/PropertyReviewSection';
 import NearbyAmenities from '@/components/NearbyAmenities';
+import GoogleMapCanvas from '@/components/GoogleMapCanvas';
 import BargainRequest from '@/components/BargainRequest';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -127,6 +129,8 @@ const PropertyDetails = () => {
   const [contactAccessBlocked, setContactAccessBlocked] = useState(false);
   const [freeLimitChecked, setFreeLimitChecked] = useState(false);
   const [userRole, setUserRole] = useState<string | null>(null);
+  const [propertyLoadError, setPropertyLoadError] = useState<string | null>(null);
+  const [propertyRetryCount, setPropertyRetryCount] = useState(0);
 
   useEffect(() => {
     if (!galleryApi) return;
@@ -177,30 +181,34 @@ const PropertyDetails = () => {
     };
 
     const fetchProperty = async () => {
-      if (!id) {
-        if (active) setIsLoading(false);
-        return;
-      }
-      
-      if (cachedProperty?.id === id) {
-        if (active) {
-          setDbProperty(cachedProperty);
-          setPropertyOwnerId(cachedProperty.userId || null);
-          setIsLoading(false);
-        }
-        recordView(id);
-        return;
-      }
-      
-      const { data, error } = await supabase
-        .from('properties')
-        .select('*')
-        .eq('id', id)
-        .maybeSingle();
+      setIsLoading(true);
+      setPropertyLoadError(null);
+      setDbProperty(null);
+      setPropertyOwnerId(null);
 
-      if (error) console.error('Could not load property details:', error);
-      
-      if (data && active) {
+      try {
+        if (!id) return;
+
+        if (cachedProperty?.id === id) {
+          if (active) {
+            setDbProperty(cachedProperty);
+            setPropertyOwnerId(cachedProperty.userId || null);
+          }
+          recordView(id);
+          return;
+        }
+
+        const { data, error } = await supabase
+          .from('properties')
+          .select('*')
+          .eq('id', id)
+          .maybeSingle();
+
+        if (error) throw error;
+        if (!data || !active) return;
+
+        const propertyType = typeof data.property_type === 'string' ? data.property_type : '';
+        const normalizedPropertyType = propertyType.toLowerCase();
         setDbProperty({
           id: data.id,
           title: data.title,
@@ -208,12 +216,12 @@ const PropertyDetails = () => {
           city: data.city,
           price: Number(data.rent),
           priceUnit: 'mo' as const,
-          type: data.property_type.toLowerCase().includes('bhk') ? 'BHK' : 
-                data.property_type.toLowerCase() === 'pg' ? 'PG' :
-                data.property_type.toLowerCase() === 'hotel' ? 'Hotel' :
-                data.property_type.toLowerCase() === 'commercial' ? 'Commercial' :
-                data.property_type.toLowerCase() === 'plot' ? 'Plot' : 'BHK',
-          bhk: data.property_type.match(/(\d+)bhk/i)?.[1] ? parseInt(data.property_type.match(/(\d+)bhk/i)![1]) : undefined,
+          type: normalizedPropertyType.includes('bhk') ? 'BHK' :
+                normalizedPropertyType === 'pg' ? 'PG' :
+                normalizedPropertyType === 'hotel' ? 'Hotel' :
+                normalizedPropertyType === 'commercial' ? 'Commercial' :
+                normalizedPropertyType === 'plot' ? 'Plot' : 'BHK',
+          bhk: propertyType.match(/(\d+)bhk/i)?.[1] ? parseInt(propertyType.match(/(\d+)bhk/i)![1]) : undefined,
           bedrooms: data.bedrooms || 0,
           bathrooms: data.bathrooms || 0,
           sqft: data.sqft || 0,
@@ -223,11 +231,15 @@ const PropertyDetails = () => {
           images: data.images || [],
           isFeatured: false,
           tenantType: data.tenant_type as Property['tenantType'],
-          propertyType: data.property_type,
+          propertyType,
           roommateLookingFor: data.sharing_type,
           userId: data.user_id,
           postedDate: data.created_at,
           availableDate: data.available_date || undefined,
+          coordinates:
+            typeof data.latitude === 'number' && typeof data.longitude === 'number'
+              ? { lat: data.latitude, lng: data.longitude }
+              : undefined,
           description: data.description,
           furnishing: data.furnishing,
           address: data.address,
@@ -235,19 +247,22 @@ const PropertyDetails = () => {
           videos: data.videos || [],
         });
         setPropertyOwnerId(data.user_id);
-        setIsLoading(false);
         recordView(data.id);
-        return;
+      } catch (error) {
+        if (active) {
+          console.error('Could not load property details:', error);
+          setPropertyLoadError(error instanceof Error ? error.message : 'Please try again.');
+        }
+      } finally {
+        if (active) setIsLoading(false);
       }
-      
-      if (active) setIsLoading(false);
     };
     
     void fetchProperty();
     return () => {
       active = false;
     };
-  }, [id, cachedProperty]);
+  }, [id, cachedProperty, propertyRetryCount]);
 
   // Fetch current user's role
   useEffect(() => {
@@ -453,6 +468,21 @@ const PropertyDetails = () => {
             <div className="h-12 animate-pulse rounded-lg bg-muted" />
           </div>
         </main>
+      </div>
+    );
+  }
+
+  if (propertyLoadError) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center px-4">
+        <div role="alert" className="text-center">
+          <h1 className="text-2xl font-bold text-foreground mb-2">Could not load this property</h1>
+          <p className="mb-4 text-sm text-muted-foreground">{propertyLoadError}</p>
+          <div className="flex justify-center gap-3">
+            <Button variant="outline" onClick={() => navigate('/')}>Go Back Home</Button>
+            <Button onClick={() => setPropertyRetryCount((count) => count + 1)}>Try Again</Button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -1096,6 +1126,7 @@ const PropertyDetails = () => {
               </div>
               <NearbyAmenities />
             </div>
+
           </div>
 
           {/* Right Column - Contact & Actions */}
@@ -1222,6 +1253,29 @@ const PropertyDetails = () => {
                 </div>
               )}
             </div>
+
+            <section className="space-y-3" aria-labelledby="property-map-heading">
+              <div>
+                <h2 id="property-map-heading" className="text-lg font-semibold text-foreground">Property location</h2>
+                <p className="mt-1 text-sm text-muted-foreground">View this listing's location and map pin.</p>
+              </div>
+              {property.coordinates ? (
+                <div className="h-72 overflow-hidden rounded-xl border border-border">
+                  <GoogleMapCanvas
+                    properties={[property]}
+                    selectedPropertyId={property.id}
+                    initialCenter={property.coordinates}
+                    initialZoom={15}
+                    fitProperties={false}
+                    className="h-full min-h-0"
+                  />
+                </div>
+              ) : (
+                <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+                  This listing has no map coordinates, so a precise property pin is unavailable.
+                </p>
+              )}
+            </section>
 
             {/* Action Buttons for owner viewing own property */}
             {user && propertyOwnerId === user.id && (

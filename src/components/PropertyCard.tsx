@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { Heart, MapPin, Bed, Bath, Square, Star, Zap, Sparkles, User, Eye, ArrowRight, Home } from 'lucide-react';
 import { Property } from '@/types/property';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -26,6 +26,9 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
   const { savedIds, pendingIds, isLoading: isLoadingSaved, storageMode, toggleSaved } = useSavedProperties();
   const [showAIViewer, setShowAIViewer] = useState(false);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  const [isCardHovered, setIsCardHovered] = useState(false);
+  const imageTouchStartX = useRef<number | null>(null);
+  const suppressImageClickUntil = useRef(0);
   const imageUrls = useMemo(() => {
     const listingImages = property.images?.filter(Boolean) ?? [];
     return listingImages.length > 0 ? listingImages : property.image ? [property.image] : [];
@@ -111,15 +114,31 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
 
   useEffect(() => {
     setCurrentImageIndex(0);
-    if (imageUrls.length < 2) return;
-
-    const interval = window.setInterval(() => {
-      if (!document.hidden) {
-        setCurrentImageIndex((current) => (current + 1) % imageUrls.length);
-      }
-    }, 3500);
-    return () => window.clearInterval(interval);
   }, [imageUrls, property.id]);
+
+  useEffect(() => {
+    if (!isCardHovered || imageUrls.length < 2) return;
+
+    let timer: number | undefined;
+    let firstSlide = true;
+    const scheduleNextSlide = () => {
+      const delay = firstSlide
+        ? 1200
+        : 2500 + Math.floor(Math.random() * 2500);
+      firstSlide = false;
+      timer = window.setTimeout(() => {
+        if (!document.hidden) {
+          setCurrentImageIndex((current) => (current + 1) % imageUrls.length);
+        }
+        scheduleNextSlide();
+      }, delay);
+    };
+    scheduleNextSlide();
+
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [imageUrls.length, isCardHovered, property.id]);
 
   const handleSave = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -151,6 +170,32 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
     navigate(`/property/${property.id}`, { state: { property } });
   };
 
+  const handleImageTouchStart = (event: React.TouchEvent<HTMLButtonElement>) => {
+    if (imageUrls.length < 2 || event.touches.length !== 1) return;
+    imageTouchStartX.current = event.touches[0].clientX;
+  };
+
+  const handleImageTouchEnd = (event: React.TouchEvent<HTMLButtonElement>) => {
+    const startX = imageTouchStartX.current;
+    imageTouchStartX.current = null;
+    if (startX === null || imageUrls.length < 2 || event.changedTouches.length !== 1) return;
+
+    const distance = startX - event.changedTouches[0].clientX;
+    if (Math.abs(distance) < 40) return;
+
+    setCurrentImageIndex((index) => (index + (distance > 0 ? 1 : -1) + imageUrls.length) % imageUrls.length);
+    suppressImageClickUntil.current = Date.now() + 500;
+  };
+
+  const handleImageClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (Date.now() < suppressImageClickUntil.current) {
+      event.preventDefault();
+      suppressImageClickUntil.current = 0;
+      return;
+    }
+    handleClick();
+  };
+
   const handleCardClick = (event: React.MouseEvent<HTMLElement>) => {
     if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea')) return;
     handleClick();
@@ -172,6 +217,8 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
     <>
       <article
         onClick={handleCardClick}
+        onMouseEnter={() => setIsCardHovered(true)}
+        onMouseLeave={() => setIsCardHovered(false)}
         className={`group cursor-pointer bg-card rounded-xl overflow-hidden border border-border shadow-card hover:border-primary/30 hover:shadow-card-hover transition-[box-shadow,border-color] duration-200 ${
           isBoosted ? 'border-primary/40' : ''
         }`}
@@ -180,9 +227,13 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
       <div className="relative aspect-[4/3] overflow-hidden bg-muted">
         <button
           type="button"
-          onClick={handleClick}
+          onClick={handleImageClick}
+          onTouchStart={handleImageTouchStart}
+          onTouchEnd={handleImageTouchEnd}
+          onTouchCancel={() => { imageTouchStartX.current = null; }}
           aria-label={`View details for ${property.title}`}
           className="absolute inset-0 z-0 h-full w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+          style={{ touchAction: 'pan-y' }}
         >
           {imageUrls.length > 0 ? (
             <div
