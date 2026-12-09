@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Property } from '@/types/property';
-import GoogleMapCanvas from './GoogleMapCanvas';
+import OpenStreetMapCanvas from './OpenStreetMapCanvas';
 import MapDistanceOverlay from './MapDistanceOverlay';
 import MapSearchAlert from './MapSearchAlert';
 import { Bell, Loader2, MapPin } from 'lucide-react';
@@ -78,7 +78,7 @@ const MapView = ({
 
   return (
     <div className="relative isolate z-0 h-full min-h-[280px] w-full overflow-hidden rounded-xl border border-border">
-      <GoogleMapCanvas
+      <OpenStreetMapCanvas
         properties={properties}
         selectedPropertyId={selectedPropertyId}
         userLocation={locatedUserLocation ?? userLocation}

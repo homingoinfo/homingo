@@ -30,7 +30,7 @@ import {
 import PropertyOwnerActions from '@/components/PropertyOwnerActions';
 import PropertyReviewSection from '@/components/PropertyReviewSection';
 import NearbyAmenities from '@/components/NearbyAmenities';
-import GoogleMapCanvas from '@/components/GoogleMapCanvas';
+import OpenStreetMapCanvas from '@/components/OpenStreetMapCanvas';
 import BargainRequest from '@/components/BargainRequest';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1261,7 +1261,7 @@ const PropertyDetails = () => {
               </div>
               {property.coordinates ? (
                 <div className="h-72 overflow-hidden rounded-xl border border-border">
-                  <GoogleMapCanvas
+                  <OpenStreetMapCanvas
                     properties={[property]}
                     selectedPropertyId={property.id}
                     initialCenter={property.coordinates}
