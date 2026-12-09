@@ -49,6 +49,9 @@ const Sitemap = () => (
       <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
         Browse the main areas of Homingo, from local property discovery to support and account resources.
       </p>
+      <a href="/sitemap.xml" className="mt-3 inline-block text-sm font-medium text-primary underline underline-offset-4">
+        XML sitemap for search engines
+      </a>
       <div className="mt-8 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
         {sitemapSections.map((section) => {
           const headingId = `sitemap-${section.title.toLowerCase().replace(/\s+/g, '-')}`;

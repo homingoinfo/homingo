@@ -893,7 +893,7 @@ const PropertyDetails = () => {
             {/* Image Gallery */}
             <div className="relative rounded-xl overflow-hidden bg-muted aspect-[16/10]">
               {images.length > 0 ? (
-                <Carousel opts={{ loop: images.length > 1 }} setApi={setGalleryApi} className="h-full w-full">
+                <Carousel opts={{ loop: images.length > 1 }} setApi={setGalleryApi} className="h-full w-full [&>div]:h-full">
                   <CarouselContent className="ml-0 h-full">
                     {images.map((image, index) => (
                       <CarouselItem key={`${image}-${index}`} className="h-full pl-0">

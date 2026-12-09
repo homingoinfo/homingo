@@ -13,7 +13,6 @@ const pagePaths = [
   '/help',
   '/terms',
   '/privacy',
-  '/sitemap',
   '/tools',
   '/tools/rent',
   '/tools/distance',
