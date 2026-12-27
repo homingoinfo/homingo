@@ -41,7 +41,7 @@ npm run dev
 Copy `.env.example` to `.env` and provide the real project values:
 
 ```text
-VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_URL=https://nsgbmfgkxcwrdoipxuyr.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-or-anon-key
 VITE_GOOGLE_MAPS_KEY=your-google-maps-api-key
 ```
@@ -79,8 +79,8 @@ Phone OTP is verified by Firebase Authentication. Supabase Auth continues to pro
 3. Configure the matching Firebase project ID for the Supabase Edge Function and deploy it:
 
    ```sh
-   supabase secrets set FIREBASE_PROJECT_ID=your-project-id --project-ref bhzfrnypikjwkxzguikx
-   supabase functions deploy firebase-phone-auth --project-ref bhzfrnypikjwkxzguikx
+   supabase secrets set FIREBASE_PROJECT_ID=your-project-id --project-ref nsgbmfgkxcwrdoipxuyr
+   supabase functions deploy firebase-phone-auth --project-ref nsgbmfgkxcwrdoipxuyr
    ```
 
 The Firebase web values are available in **Firebase Console → Project settings → Your apps**. Use Firebase's configured test phone numbers before testing with real SMS.
