@@ -1,8 +1,3 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import * as XLSX from 'xlsx';
-import { saveAs } from 'file-saver';
-
 export type ExportColumn = { key: string; label: string };
 
 const getDate = () => new Date().toISOString().slice(0, 10);
@@ -52,22 +47,26 @@ export const exportToPDF = (data: any[], filename: string, columns: ExportColumn
   if (!data || data.length === 0) return;
   const { headers, rows } = resolveData(data, columns);
 
-  const doc = new jsPDF({ orientation: rows[0]?.length > 6 ? 'landscape' : 'portrait' });
-  doc.setFontSize(16);
-  doc.text(title || filename, 14, 18);
-  doc.setFontSize(9);
-  doc.text(`Exported: ${new Date().toLocaleString('en-IN')}`, 14, 25);
+  void Promise.all([import('jspdf'), import('jspdf-autotable')])
+    .then(([{ default: jsPDF }, { default: autoTable }]) => {
+      const doc = new jsPDF({ orientation: rows[0]?.length > 6 ? 'landscape' : 'portrait' });
+      doc.setFontSize(16);
+      doc.text(title || filename, 14, 18);
+      doc.setFontSize(9);
+      doc.text(`Exported: ${new Date().toLocaleString('en-IN')}`, 14, 25);
 
-  autoTable(doc, {
-    head: [headers],
-    body: rows,
-    startY: 30,
-    styles: { fontSize: 7, cellPadding: 2 },
-    headStyles: { fillColor: [59, 130, 246], textColor: 255 },
-    alternateRowStyles: { fillColor: [245, 247, 250] },
-  });
+      autoTable(doc, {
+        head: [headers],
+        body: rows,
+        startY: 30,
+        styles: { fontSize: 7, cellPadding: 2 },
+        headStyles: { fillColor: [59, 130, 246], textColor: 255 },
+        alternateRowStyles: { fillColor: [245, 247, 250] },
+      });
 
-  doc.save(`${filename}_${getDate()}.pdf`);
+      doc.save(`${filename}_${getDate()}.pdf`);
+    })
+    .catch((error: unknown) => console.error('PDF export failed:', error));
 };
 
 // Excel export
@@ -75,16 +74,20 @@ export const exportToXLSX = (data: any[], filename: string, columns: ExportColum
   if (!data || data.length === 0) return;
   const { headers, rows } = resolveData(data, columns);
 
-  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-  ws['!cols'] = headers.map((h, i) => {
-    const maxLen = Math.max(h.length, ...rows.map(r => (r[i] || '').length));
-    return { wch: Math.min(maxLen + 2, 40) };
-  });
+  void Promise.all([import('xlsx'), import('file-saver')])
+    .then(([XLSX, { saveAs }]) => {
+      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+      ws['!cols'] = headers.map((h, i) => {
+        const maxLen = Math.max(h.length, ...rows.map(r => (r[i] || '').length));
+        return { wch: Math.min(maxLen + 2, 40) };
+      });
 
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, sheetName || 'Data');
-  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-  saveAs(new Blob([buf], { type: 'application/octet-stream' }), `${filename}_${getDate()}.xlsx`);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, sheetName || 'Data');
+      const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      saveAs(new Blob([buf], { type: 'application/octet-stream' }), `${filename}_${getDate()}.xlsx`);
+    })
+    .catch((error: unknown) => console.error('Excel export failed:', error));
 };
 
 // Multi-sheet Excel export for combined sections
@@ -92,22 +95,25 @@ export const exportMultiSheetXLSX = (
   sheets: { name: string; data: any[]; columns: ExportColumn[] }[],
   filename: string
 ) => {
-  const wb = XLSX.utils.book_new();
-  let hasData = false;
-  sheets.forEach(({ name, data, columns }) => {
-    if (!data || data.length === 0) return;
-    hasData = true;
-    const { headers, rows } = resolveData(data, columns);
-    const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-    ws['!cols'] = headers.map((h, i) => {
-      const maxLen = Math.max(h.length, ...rows.map(r => (r[i] || '').length));
-      return { wch: Math.min(maxLen + 2, 40) };
-    });
-    XLSX.utils.book_append_sheet(wb, ws, name.slice(0, 31));
-  });
-  if (!hasData) return;
-  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-  saveAs(new Blob([buf], { type: 'application/octet-stream' }), `${filename}_${getDate()}.xlsx`);
+  if (!sheets.some(({ data }) => data.length > 0)) return;
+
+  void Promise.all([import('xlsx'), import('file-saver')])
+    .then(([XLSX, { saveAs }]) => {
+      const wb = XLSX.utils.book_new();
+      sheets.forEach(({ name, data, columns }) => {
+        if (data.length === 0) return;
+        const { headers, rows } = resolveData(data, columns);
+        const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+        ws['!cols'] = headers.map((h, i) => {
+          const maxLen = Math.max(h.length, ...rows.map(r => (r[i] || '').length));
+          return { wch: Math.min(maxLen + 2, 40) };
+        });
+        XLSX.utils.book_append_sheet(wb, ws, name.slice(0, 31));
+      });
+      const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      saveAs(new Blob([buf], { type: 'application/octet-stream' }), `${filename}_${getDate()}.xlsx`);
+    })
+    .catch((error: unknown) => console.error('Excel export failed:', error));
 };
 
 // DOCX export (simple HTML-based approach via Blob)
@@ -133,7 +139,9 @@ export const exportToDOCX = (data: any[], filename: string, columns: ExportColum
   `;
 
   const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
-  saveAs(blob, `${filename}_${getDate()}.doc`);
+  void import('file-saver')
+    .then(({ saveAs }) => saveAs(blob, `${filename}_${getDate()}.doc`))
+    .catch((error: unknown) => console.error('Document export failed:', error));
 };
 
 // Export configs for each admin section — ALL detailed columns

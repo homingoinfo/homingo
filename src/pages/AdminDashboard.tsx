@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect } from 'react';
 import {
   ArrowLeft, MessageSquare, MapPin, Wallet, Clock, Loader2, RefreshCw,
   Crown, Star, GripVertical, Settings2, Eye, Users, BarChart3, Bell,
@@ -8,15 +8,6 @@ import {
 } from 'lucide-react';
 import { exportToCSV, adminExportConfigs, exportMultiSheetXLSX } from '@/lib/adminExport';
 import ExportDropdown from '@/components/admin/ExportDropdown';
-import AdminPayments from '@/components/admin/AdminPayments';
-
-import AdminPremiumManager from '@/components/admin/AdminPremiumManager';
-import AdminAnalytics from '@/components/admin/AdminAnalytics';
-import AdminFeaturedProperties from '@/components/admin/AdminFeaturedProperties';
-import AdminAIConversations from '@/components/admin/AdminAIConversations';
-import AdminPromotions from '@/components/admin/AdminPromotions';
-import AdminPropertyFeedback from '@/components/admin/AdminPropertyFeedback';
-import AdminEmailSubscribers from '@/components/admin/AdminEmailSubscribers';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -33,6 +24,22 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import Header from '@/components/Header';
 import { useToast } from '@/hooks/use-toast';
+
+const AdminPayments = lazy(() => import('@/components/admin/AdminPayments'));
+const AdminPremiumManager = lazy(() => import('@/components/admin/AdminPremiumManager'));
+const AdminAnalytics = lazy(() => import('@/components/admin/AdminAnalytics'));
+const AdminFeaturedProperties = lazy(() => import('@/components/admin/AdminFeaturedProperties'));
+const AdminAIConversations = lazy(() => import('@/components/admin/AdminAIConversations'));
+const AdminPromotions = lazy(() => import('@/components/admin/AdminPromotions'));
+const AdminPropertyFeedback = lazy(() => import('@/components/admin/AdminPropertyFeedback'));
+const AdminEmailSubscribers = lazy(() => import('@/components/admin/AdminEmailSubscribers'));
+
+const AdminSectionLoading = () => (
+  <div role="status" className="flex items-center justify-center py-12">
+    <Loader2 className="h-8 w-8 animate-spin text-primary" />
+    <span className="sr-only">Loading admin section</span>
+  </div>
+);
 
 // Types
 type UserProfile = {
@@ -255,26 +262,41 @@ const AdminDashboard = () => {
   const fetchStats = async () => {
     setStatsLoading(true);
     try {
-      const [profilesRes, propertiesRes, leadsRes, premiumRes] = await Promise.all([
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+
+      const [
+        profilesRes,
+        propertiesRes,
+        activePropertiesRes,
+        hiddenPropertiesRes,
+        reportedPropertiesRes,
+        leadsRes,
+        todayLeadsRes,
+        premiumRes,
+      ] = await Promise.all([
         supabase.from('profiles').select('user_id', { count: 'exact', head: true }),
-        supabase.from('properties').select('id, status, is_hidden, report_count'),
-        supabase.from('chat_leads').select('id, created_at'),
+        supabase.from('properties').select('id', { count: 'exact', head: true }),
+        supabase.from('properties').select('id', { count: 'exact', head: true })
+          .eq('status', 'active')
+          .or('is_hidden.is.null,is_hidden.eq.false'),
+        supabase.from('properties').select('id', { count: 'exact', head: true }).eq('is_hidden', true),
+        supabase.from('properties').select('id', { count: 'exact', head: true }).gt('report_count', 0),
+        supabase.from('chat_leads').select('id', { count: 'exact', head: true }),
+        supabase.from('chat_leads').select('id', { count: 'exact', head: true })
+          .gte('created_at', todayStart.toISOString()),
         supabase.from('premium_orders').select('user_id').eq('status', 'paid'),
       ]);
 
-      const props = propertiesRes.data || [];
-      const allLeads = leadsRes.data || [];
-      const today = new Date().toDateString();
-
       setStats({
         totalUsers: profilesRes.count || 0,
-        totalProperties: props.length,
-        activeProperties: props.filter(p => p.status === 'active' && !p.is_hidden).length,
-        hiddenProperties: props.filter(p => p.is_hidden).length,
-        totalLeads: allLeads.length,
-        todayLeads: allLeads.filter(l => new Date(l.created_at).toDateString() === today).length,
+        totalProperties: propertiesRes.count || 0,
+        activeProperties: activePropertiesRes.count || 0,
+        hiddenProperties: hiddenPropertiesRes.count || 0,
+        totalLeads: leadsRes.count || 0,
+        todayLeads: todayLeadsRes.count || 0,
         premiumUsers: new Set((premiumRes.data || []).map(b => b.user_id)).size,
-        reportedProperties: props.filter(p => (p.report_count || 0) > 0).length,
+        reportedProperties: reportedPropertiesRes.count || 0,
       });
     } catch (err) {
       console.error('Stats error:', err);
@@ -1566,12 +1588,20 @@ const AdminDashboard = () => {
             </Card>
           </TabsContent>
           <TabsContent value="community">
-            <AdminPropertyFeedback />
+            <Suspense fallback={<AdminSectionLoading />}>
+              <AdminPropertyFeedback />
+            </Suspense>
           </TabsContent>
           <TabsContent value="subscribers">
-            <AdminEmailSubscribers />
+            <Suspense fallback={<AdminSectionLoading />}>
+              <AdminEmailSubscribers />
+            </Suspense>
           </TabsContent>
-          <TabsContent value="payments"><AdminPayments /></TabsContent>
+          <TabsContent value="payments">
+            <Suspense fallback={<AdminSectionLoading />}>
+              <AdminPayments />
+            </Suspense>
+          </TabsContent>
 
 
           {/* ==================== LEADS ==================== */}
@@ -1986,7 +2016,11 @@ const AdminDashboard = () => {
           </TabsContent>
 
           {/* ==================== ANALYTICS ==================== */}
-          <TabsContent value="analytics"><AdminAnalytics /></TabsContent>
+          <TabsContent value="analytics">
+            <Suspense fallback={<AdminSectionLoading />}>
+              <AdminAnalytics />
+            </Suspense>
+          </TabsContent>
         </Tabs>
       </main>
 
@@ -2527,24 +2561,32 @@ const AdminDashboard = () => {
       {/* ==================== PREMIUM MANAGEMENT ==================== */}
       {activeTab === 'premium' && (
         <div className="mt-6">
-          <AdminPremiumManager />
+          <Suspense fallback={<AdminSectionLoading />}>
+            <AdminPremiumManager />
+          </Suspense>
         </div>
       )}
 
       {/* ==================== FEATURED PROPERTIES ==================== */}
       {activeTab === 'featured' && (
         <div className="mt-6">
-          <AdminFeaturedProperties />
+          <Suspense fallback={<AdminSectionLoading />}>
+            <AdminFeaturedProperties />
+          </Suspense>
         </div>
       )}
       {activeTab === 'ai-chats' && (
         <div className="mt-6">
-          <AdminAIConversations />
+          <Suspense fallback={<AdminSectionLoading />}>
+            <AdminAIConversations />
+          </Suspense>
         </div>
       )}
       {activeTab === 'promotions' && (
         <div className="mt-6">
-          <AdminPromotions />
+          <Suspense fallback={<AdminSectionLoading />}>
+            <AdminPromotions />
+          </Suspense>
         </div>
       )}
     </div>

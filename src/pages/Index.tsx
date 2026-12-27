@@ -242,9 +242,9 @@ const Index = () => {
               }}
             >
               {filteredProperties.length > 0 ? (
-                filteredProperties.map((property) => (
+                filteredProperties.map((property, index) => (
                   <div key={property.id} data-property-id={property.id}>
-                    <PropertyCard property={property} />
+                    <PropertyCard property={property} priority={index === 0} />
                   </div>
                 ))
               ) : (
@@ -274,8 +274,8 @@ const Index = () => {
             {/* Mobile: single column */}
             <div className="lg:hidden space-y-4">
               {filteredProperties.length > 0 ? (
-                filteredProperties.slice(0, 12).map((property) => (
-                  <PropertyCard key={property.id} property={property} />
+                filteredProperties.slice(0, 12).map((property, index) => (
+                  <PropertyCard key={property.id} property={property} priority={index === 0} />
                 ))
               ) : isLoading ? (
                 Array.from({ length: 4 }, (_, index) => <PropertyCardSkeleton key={index} />)

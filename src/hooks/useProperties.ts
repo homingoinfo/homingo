@@ -14,7 +14,7 @@ export const useProperties = () => {
     try {
       const { data, error: fetchError } = await supabase
         .from('properties')
-        .select('*')
+        .select('id, title, area, city, rent, property_type, sharing_type, bedrooms, bathrooms, sqft, images, tenant_type, user_id, created_at, available_date, views_count, latitude, longitude')
         .eq('status', 'active')
         .order('created_at', { ascending: false });
 
@@ -43,15 +43,10 @@ export const useProperties = () => {
         isFeatured: false,
         tenantType: p.tenant_type as 'bachelors' | 'family' | 'anyone' | 'male' | 'female' | undefined,
         userId: p.user_id,
-        description: p.description,
-        furnishing: p.furnishing,
-        address: p.address,
-        securityDeposit: p.security_deposit,
         images: p.images || undefined,
         postedDate: p.created_at,
         availableDate: p.available_date || undefined,
         viewsCount: typeof p.views_count === 'number' ? p.views_count : undefined,
-        videos: p.videos || undefined,
         coordinates:
           typeof p.latitude === 'number' && typeof p.longitude === 'number'
             ? { lat: p.latitude, lng: p.longitude }

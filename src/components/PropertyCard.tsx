@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { Heart, MapPin, Bed, Bath, Square, Star, Zap, Sparkles, User, Eye } from 'lucide-react';
 import { Property } from '@/types/property';
-import { lazy, Suspense, useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSavedProperties } from '@/contexts/SavedPropertiesContext';
@@ -14,24 +14,62 @@ interface PropertyCardProps {
   onSave?: (id: string) => void;
   showFeaturedBadge?: boolean;
   isBoosted?: boolean;
+  priority?: boolean;
 }
 
-const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted = false }: PropertyCardProps) => {
+const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted = false, priority = false }: PropertyCardProps) => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();
   const { savedIds, pendingIds, isLoading: isLoadingSaved, storageMode, toggleSaved } = useSavedProperties();
+  const cardRef = useRef<HTMLDivElement>(null);
   const [showAIViewer, setShowAIViewer] = useState(false);
   const [ownerProfile, setOwnerProfile] = useState<{ name: string | null; avatar_url: string | null } | null>(null);
 
   useEffect(() => {
-    if (!property.userId) return;
-    supabase
-      .from('profiles')
-      .select('name, avatar_url')
-      .eq('user_id', property.userId)
-      .maybeSingle()
-      .then(({ data }) => { if (data) setOwnerProfile(data); });
+    if (!property.userId) {
+      setOwnerProfile(null);
+      return;
+    }
+
+    const userId = property.userId;
+    let active = true;
+    const loadOwnerProfile = () => {
+      void supabase
+        .from('profiles')
+        .select('name, avatar_url')
+        .eq('user_id', userId)
+        .maybeSingle()
+        .then(({ data, error }) => {
+          if (error) {
+            console.error('Error fetching property owner profile:', error);
+            return;
+          }
+          if (active && data) setOwnerProfile(data);
+        })
+        .catch((error: unknown) => {
+          console.error('Error fetching property owner profile:', error);
+        });
+    };
+
+    const card = cardRef.current;
+    if (!card || !('IntersectionObserver' in window)) {
+      loadOwnerProfile();
+      return () => { active = false; };
+    }
+
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        observer.disconnect();
+        loadOwnerProfile();
+      }
+    }, { rootMargin: '200px' });
+    observer.observe(card);
+
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
   }, [property.userId]);
 
   const formatPrice = (price: number) => {
@@ -102,7 +140,8 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
   };
 
   return (
-    <div 
+    <div
+      ref={cardRef}
       onClick={handleClick}
       className={`group bg-card rounded-lg overflow-hidden border border-border/80 shadow-card hover:border-primary/30 hover:shadow-card-hover transition-[box-shadow,border-color] duration-200 cursor-pointer ${
         isBoosted ? 'border-primary/40' : ''
@@ -113,7 +152,8 @@ const PropertyCard = ({ property, onSave, showFeaturedBadge = false, isBoosted =
         <img
           src={property.image}
           alt={property.title}
-          loading="lazy"
+          loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : 'auto'}
           decoding="async"
           className="w-full h-full object-cover"
         />

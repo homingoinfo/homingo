@@ -184,7 +184,13 @@ const PropertyDetails = () => {
           setIsLoading(false);
         }
         recordView(id);
-        return;
+        if (
+          cachedProperty.description !== undefined
+          && cachedProperty.images !== undefined
+          && cachedProperty.videos !== undefined
+        ) {
+          return;
+        }
       }
       
       const { data, error } = await supabase

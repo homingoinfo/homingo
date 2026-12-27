@@ -1,14 +1,15 @@
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Home, MessageSquare, Bell, Heart, Users, Plus, LogIn, Search, Info, CircleHelp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import PostPropertyForm from './PostPropertyForm';
 import ProfileDropdown from './ProfileDropdown';
 import HomingoPremiumButton from './HomingoPremiumButton';
 import PropertyAlerts from './PropertyAlerts';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import logo from '@/assets/logo.png';
+
+const PostPropertyForm = lazy(() => import('./PostPropertyForm'));
 
 interface HeaderProps {
   activeTab?: string;
@@ -209,11 +210,15 @@ const Header = ({ activeTab = 'home', onTabChange, onPropertyAdded, marketingNav
         </div>
       </header>
 
-      <PostPropertyForm 
-        isOpen={isPostFormOpen} 
-        onClose={() => setIsPostFormOpen(false)}
-        onPropertyAdded={onPropertyAdded}
-      />
+      {isPostFormOpen && (
+        <Suspense fallback={null}>
+          <PostPropertyForm
+            isOpen
+            onClose={() => setIsPostFormOpen(false)}
+            onPropertyAdded={onPropertyAdded}
+          />
+        </Suspense>
+      )}
     </>
   );
 };
